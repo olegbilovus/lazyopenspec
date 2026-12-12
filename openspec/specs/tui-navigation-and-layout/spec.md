@@ -1,0 +1,89 @@
+# tui-navigation-and-layout Specification
+
+## Purpose
+Covers the interactive terminal user interface: panels, keyboard and mouse navigation, markdown and tab viewing, follow mode, activity peeking/jumping, responsive portrait layout, sorting, external editing, and help.
+
+## Requirements
+
+### Requirement: Four-panel layout and focus switching
+The viewer SHALL display four list panels (`[1] Changes`, `[2] Specs`, `[3] Archive`, `[4] Activity`), a main detail pane (`[0]`), a status header, and a context-sensitive footer. Users SHALL switch focus via `tab`/`shift+tab`, `1`-`4`/`0`, `enter`/`l`/`right` (list to main pane), and `esc`/`h`/`left` (main pane back to the driving list), and quit via `q` or `ctrl+c`.
+
+#### Scenario: Returning from main pane to driving list
+- **WHEN** the user focuses Specs (`2`), opens the main pane (`enter`), and presses `esc` or `h`
+- **THEN** focus returns to the Specs panel
+
+### Requirement: List movement and viewport scrolling
+Users SHALL move list selections or scroll the focused main pane using `j`/`k`/arrows and `g`/`G`/`home`/`end`, and SHALL be able to scroll the main pane by half a page from any panel using `J`/`K`/`ctrl+d`/`ctrl+u`/`pgdown`/`pgup`.
+
+#### Scenario: Scrolling the main pane while a list panel is focused
+- **WHEN** focus is on the Changes panel and the user presses `J` or `ctrl+d`
+- **THEN** the main pane scrolls down by half a page while focus remains on the Changes panel
+
+### Requirement: Main pane metadata and markdown rendering
+The main pane SHALL display item metadata above the viewport (for changes: name, schema, edited/archived time, proposal summary, completion chips, task progress, and delta counts; for specs: title, edited time, purpose, requirement/scenario counts, and pending deltas) and render the active file as markdown adapted to the terminal's light or dark background.
+
+#### Scenario: Viewing a selected change
+- **WHEN** a change with `proposal.md` and `tasks.md` is selected
+- **THEN** the main pane displays its metadata header and renders the active artifact as terminal markdown
+
+### Requirement: Artifact and pending-delta file tabs
+The main pane SHALL present one tab per artifact in the selected item, cycled with `[` and `]` (showing `‹`/`›` overflow indicators when tabs exceed width). When a main spec has pending deltas from active changes, those deltas SHALL appear as additional `Δ <change-id>` tabs next to `spec.md`.
+
+#### Scenario: Viewing pending deltas from a main spec
+- **WHEN** a user selects a main spec targeted by two active changes' delta specs and presses `]`
+- **THEN** the main pane switches from `spec.md` to the first active change's `Δ <change-id>` delta tab
+
+### Requirement: Per-view scroll memory
+The viewer SHALL preserve the vertical scroll offset independently per target item, file tab, and diff mode so live file edits and tab switches do not reset the user's reading position.
+
+#### Scenario: Live edit preserves scroll position
+- **WHEN** the user is scrolled halfway down `design.md` and an agent saves an edit to `design.md`
+- **THEN** the main pane re-renders the updated markdown while maintaining the user's vertical scroll offset
+
+### Requirement: Change list indicators and sorting
+Each row in the Changes and Archive lists SHALL display `PDST` presence indicators (for proposal, design, spec deltas, and tasks), task progress counts (and a compact progress bar when width permits), and archive dates (`MM-DD`) on archived rows. Pressing `s` SHALL toggle Changes sorting between lexicographical name order and most-recently-edited order while keeping the currently selected change selected and indicating `(recent)` in the Changes panel title.
+
+#### Scenario: Toggling sort order preserves selection
+- **WHEN** a change is selected in the Changes panel and the user presses `s`
+- **THEN** the Changes list re-sorts by most recent modification time, the title shows `[1] Changes (recent)`, and the same change remains selected
+
+### Requirement: Follow mode
+When follow mode is enabled (via `--follow` or toggled with `f`/`F`), the header SHALL show `FOLLOW` and each incoming snapshot containing events SHALL move the selection and active tab to the most recent event's item and artifact. Follow mode SHALL preserve main pane focus if the user is already focused on the main pane.
+
+#### Scenario: Agent edits an artifact while follow mode is active
+- **WHEN** follow mode is enabled and an agent edits `tasks.md` in a different change
+- **THEN** the viewer selects that change in the Changes panel and opens its `tasks.md` tab in the main pane
+
+### Requirement: Activity peeking and jumping
+When the user focuses or moves the cursor through the Activity panel, the main pane SHALL preview the event's referenced change, spec, or archive item and artifact without moving focus away from Activity. Pressing `enter`, `l`, or `right` on an activity event SHALL jump focus to that item's list panel.
+
+#### Scenario: Peeking and jumping from Activity
+- **WHEN** the user selects an activity event for `specs/auth/spec.md` in Activity
+- **THEN** the main pane previews that artifact while focus stays on Activity
+- **AND** pressing `enter` moves focus to the Changes panel with that change selected
+
+### Requirement: Portrait vertical stack layout
+In portrait mode, list panels SHALL stack above the main pane taking one third of body height instead of sitting beside it. Portrait mode SHALL activate automatically under `--portrait auto` when terminal dimensions are `<=84` columns and `>=46` rows, follow `--portrait always`/`never` overrides, and toggle on demand via `v`.
+
+#### Scenario: Auto portrait mode in a narrow tall terminal
+- **WHEN** portrait mode is `auto` and the terminal resizes to 80 columns by 50 rows
+- **THEN** the list panels stack above the main pane taking one third of the body height
+
+### Requirement: Panel squashing and main pane zoom
+When vertical space for the list panels is constrained, unfocused list panels SHALL squash to a single selected row (or title-only when space is very tight) while the active list panel expands. Pressing `z` SHALL toggle zooming the main pane to occupy the full body area.
+
+#### Scenario: Zooming the main pane
+- **WHEN** the user presses `z`
+- **THEN** the list panels hide and the main pane expands to the full body width and height
+- **AND** pressing `z` again restores the multi-panel layout
+
+### Requirement: Manual reload, external editor, help overlay, and mouse controls
+The viewer SHALL support forcing a snapshot and git reload via `r`, opening the currently viewed file tab in `$VISUAL`, `$EDITOR`, or fallback `vi` via `e`, toggling a full-body keybinding and legend help overlay via `?` (dismissed by any key), selecting panels and rows via left-click, and scrolling the pane under the pointer via mouse wheel.
+
+#### Scenario: Opening the active artifact in an external editor
+- **WHEN** the user presses `e` while a file tab is active
+- **THEN** the viewer suspends the TUI and launches `$VISUAL` (or `$EDITOR`, or `vi` if neither is set) with the active tab's file path
+
+#### Scenario: Dismissing help overlay
+- **WHEN** the user opens help with `?` and then presses any key
+- **THEN** the help overlay closes without executing that key as a navigation command

@@ -1,0 +1,25 @@
+schema: spec-driven
+
+context: |
+  lazyopenspec is a read-only terminal viewer for OpenSpec repositories built with Go (1.27+) and Bubble Tea v2.
+  Cross-platform support is required across macOS, Linux, and Windows.
+  Core design constraints:
+  - Read-only by design: never mutate files in the watched openspec/ directory (external editor launch via `e` is user-initiated).
+  - Do not shell out to the `openspec` CLI at runtime; read files directly while maintaining parsing/count parity with the OpenSpec CLI (see docs/openspec-format.md).
+  - Use stat-based polling rather than fsnotify so macOS file-descriptor limits and atomic temp-file renames work without special cases.
+  - Git integration is optional and must always set `GIT_OPTIONAL_LOCKS=0` so the viewer never takes `.git/index.lock` while agents commit.
+
+rules:
+  proposal:
+    - Explicitly call out any impact on keyboard shortcuts, CLI flags, or cross-platform behavior (macOS, Linux, Windows).
+    - State what is out of scope, especially anything that would break the read-only viewer model.
+  specs:
+    - Specify user-visible behavior and contracts (CLI flags, parsing parity, keybindings, layout rules) rather than internal Go structs or styling helpers.
+  tasks:
+    - Include unit tests covering new parsing, diffing, or UI model behavior and a final verification task running `go test -race ./...` (or `make check`).
+
+operations:
+  apply:
+    guidance:
+      - Run `make check` (or `gofmt`, `go vet`, and `go test -race ./...`) before considering implementation complete.
+      - Keep parser behavior aligned with `docs/openspec-format.md` and fixture parity tests.

@@ -1,0 +1,60 @@
+# cli-and-root-discovery Specification
+
+## Purpose
+Covers command-line flags, argument handling, version reporting, and locating the target OpenSpec repository root from a user-supplied path.
+
+## Requirements
+
+### Requirement: Command-line flags and argument ordering
+The CLI SHALL accept optional flags `--interval` (default `400ms`), `--follow` (default `false`), `--portrait` (default `auto`), and `--version` (default `false`), along with an optional positional target path (default `.`), regardless of whether flags appear before or after the positional path.
+
+#### Scenario: Flags provided after positional path
+- **WHEN** the user runs `lazyopenspec ~/code/repo --follow --interval 1s`
+- **THEN** the CLI parses `~/code/repo` as the target path
+- **AND** starts in follow mode with a 1-second polling interval
+
+#### Scenario: Default invocation with no arguments
+- **WHEN** the user runs `lazyopenspec` with no arguments
+- **THEN** the CLI uses `.` as the target path, `400ms` as the poll interval, follow mode disabled, and `auto` portrait mode
+
+### Requirement: Portrait mode flag validation
+The CLI SHALL accept only `auto`, `always`, or `never` for `--portrait`, and MUST exit with status code 2 and an error message on stderr for any other value.
+
+#### Scenario: Valid portrait mode
+- **WHEN** the user runs `lazyopenspec --portrait always`
+- **THEN** the CLI starts the viewer configured with portrait mode set to `always`
+
+#### Scenario: Invalid portrait mode
+- **WHEN** the user runs `lazyopenspec --portrait sideways`
+- **THEN** the CLI prints an error stating `--portrait must be auto, always, or never` to stderr
+- **AND** exits with status code 2
+
+### Requirement: Version reporting
+The CLI SHALL print `lazyopenspec <version>` and exit with status code 0 when `--version` is passed, resolving `<version>` from release build metadata, Go module build info, or `dev` when unavailable.
+
+#### Scenario: Print version flag
+- **WHEN** the user runs `lazyopenspec --version`
+- **THEN** the CLI prints `lazyopenspec` followed by the resolved version string to stdout
+- **AND** exits immediately without launching the terminal UI
+
+### Requirement: Upward OpenSpec root discovery
+The system SHALL resolve symlinks on the starting path and walk upward through parent directories until it finds a directory containing an `openspec/` subdirectory. If no ancestor contains `openspec/`, the system SHALL use the resolved starting path itself.
+
+#### Scenario: Nested directory inside a repository
+- **WHEN** the user starts `lazyopenspec` from `repo/src/pkg/deep` where `repo/openspec/` exists
+- **THEN** the system resolves `repo` as the repository root
+
+#### Scenario: Path inside an active change directory
+- **WHEN** the user starts `lazyopenspec` from `repo/openspec/changes/add-feature`
+- **THEN** the system resolves `repo` as the repository root
+
+#### Scenario: Directory with no openspec ancestor
+- **WHEN** the user starts `lazyopenspec` in a directory whose ancestors contain no `openspec/` directory
+- **THEN** the system uses that resolved directory as the root so the viewer can wait for `openspec/` to appear
+
+### Requirement: Symlink-preserving display path
+While internal file and git operations SHALL use the symlink-resolved repository root, the viewer header SHALL display the unresolved user-facing path corresponding to that root (abbreviating the user's home directory prefix as `~`).
+
+#### Scenario: Starting from a symlinked repository path
+- **WHEN** the user runs `lazyopenspec /tmp/repo-link/src/pkg` where `/tmp/repo-link` symlinks to the real repository root
+- **THEN** the viewer displays `/tmp/repo-link` in the header while reading files and running git against the resolved root
