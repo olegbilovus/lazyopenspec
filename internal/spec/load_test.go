@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -440,8 +441,8 @@ func TestArchiveName(t *testing.T) {
 
 // One unreadable directory hides only its own contents.
 func TestLoadSkipsUnreadableDirs(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores directory permissions")
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("POSIX chmod 0 directory permissions are not enforced here")
 	}
 	root := copyFixture(t)
 	locked := filepath.Join(root, "openspec", "specs", "notifications")

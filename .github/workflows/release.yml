@@ -27,7 +27,7 @@ on:
         required: false
         type: string
       run_checks:
-        description: "Run format, vet, staticcheck, govulncheck, and race tests before building"
+        description: "Run format, vet, lint, govulncheck, and Linux/macOS/Windows tests before release"
         type: boolean
         default: true
       build_linux_amd64:
@@ -166,10 +166,45 @@ jobs:
           echo "build_docker=$DOCKER" >> "$GITHUB_OUTPUT"
           echo "push_latest=$LATEST" >> "$GITHUB_OUTPUT"
 
+  test:
+    name: Test (${{ matrix.os }})
+    needs: resolve
+    if: needs.resolve.outputs.run_checks == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.resolve.outputs.tag }}
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Format, vet, lint, and govulncheck
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          set -euo pipefail
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
+          go vet ./...
+          go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+          go tool govulncheck ./...
+
+      - name: Test
+        run: go test -race ./...
+
   build:
     name: Build, attest, and upload binaries
-    needs: resolve
-    if: needs.resolve.outputs.has_binaries == 'true'
+    needs: [resolve, test]
+    if: always() && needs.resolve.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped') && needs.resolve.outputs.has_binaries == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -190,17 +225,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-
-      - name: Check
-        if: needs.resolve.outputs.run_checks == 'true'
-        run: |
-          set -euo pipefail
-          out="$(gofmt -l .)"
-          if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
-          go vet ./...
-          go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-          go tool govulncheck ./...
-          go test -race ./...
 
       - name: Cross-compile binaries
         env:
@@ -263,8 +287,8 @@ jobs:
 
   docker:
     name: Build & publish container image
-    needs: resolve
-    if: needs.resolve.outputs.build_docker == 'true'
+    needs: [resolve, test]
+    if: always() && needs.resolve.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped') && needs.resolve.outputs.build_docker == 'true'
     uses: ./.github/workflows/release-docker.yml
     with:
       tag: ${{ needs.resolve.outputs.tag }}

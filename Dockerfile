@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 ARG GO_VERSION=1.27
-ARG ALPINE_VERSION=3.21
+ARG ALPINE_VERSION=3.25
 
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS builder
 
@@ -39,7 +39,8 @@ LABEL org.opencontainers.image.title="lazyopenspec" \
 # git is optional for lazyopenspec, but bundling it enables branch, dirty
 # markers, and `d` git diff inside isolated containers. Setting safe.directory=*
 # avoids Git dubious-ownership errors on bind-mounted host or sandbox volumes.
-RUN apk add --no-cache git \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache git \
     && git config --system safe.directory '*'
 
 COPY --from=builder /out/lazyopenspec /usr/local/bin/lazyopenspec

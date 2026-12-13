@@ -59,12 +59,12 @@ This document tracks all user-facing features, bug fixes, and infrastructure imp
 ## Containers, SLSA Releases & CI/CD
 
 - **Docker / Podman container support:**
-  - Added a multi-stage `Dockerfile` (`golang:1.27-alpine` builder → `alpine:3.21` + `git` with `safe.directory=*`) and `.dockerignore`.
+  - Added a multi-stage `Dockerfile` (`golang:1.27-alpine` builder → `alpine:3.25` + `git` with `safe.directory=*`) and `.dockerignore`.
   - Runs strictly read-only with no network (`--read-only --network none -v ...:ro`) for isolated environments and shared AI agent sandbox volumes.
 - **Manual SLSA-attested release pipeline:**
   - Replaced GoReleaser with a manual `workflow_dispatch` workflow (`.github/workflows/release.yml`) and a reusable container workflow (`.github/workflows/release-docker.yml`).
   - Cross-compiles static `CGO_ENABLED=0` binaries for `linux`, `darwin`, and `windows` (`amd64` + `arm64`) with `checksums.txt`, builds multi-arch GHCR images (`linux/amd64`, `linux/arm64`), and signs both binaries and container images with SLSA build-provenance attestations (`actions/attest-build-provenance`).
 - **Streamlined build & CI setup:**
   - Removed `Makefile` in favor of direct `go` commands across workflows and docs.
-  - Updated GitHub Actions CI (`.github/workflows/ci.yml`) to run on every branch push and pull request with path filters (`**.go`, `go.mod`, `go.sum`, `testdata/**`, `Dockerfile`, `.dockerignore`, `.github/workflows/ci.yml`), including a parallel `security` job running `go tool govulncheck ./...`, Trivy container image vulnerability scanning (`HIGH`/`CRITICAL`), and SPDX SBOM generation (`anchore/sbom-action`, also attached to GitHub Releases).
+  - Updated GitHub Actions CI (`.github/workflows/ci.yml`) to run on Linux (`ubuntu-24.04`) with path filters (`**.go`, `go.mod`, `go.sum`, `testdata/**`, `Dockerfile`, `.dockerignore`, `.github/workflows/ci.yml`), including a parallel `security` job running `go tool govulncheck ./...`, Trivy container image vulnerability scanning (`HIGH`/`CRITICAL`), and SPDX SBOM generation (`anchore/sbom-action`, also attached to GitHub Releases). Full Linux/macOS/Windows test matrix runs during releases in `.github/workflows/release.yml`.
   - Initialized OpenSpec baseline capability specs under `openspec/specs/` and configured Renovate (`renovate.json`) with `gomodTidy`, SHA-pinned GitHub Actions, and grouped non-major updates.

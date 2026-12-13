@@ -31,12 +31,8 @@ concurrency:
 
 jobs:
   check:
-    name: Format, vet, lint, test (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-15]
-    runs-on: ${{ matrix.os }}
+    name: Format, vet, lint, test (ubuntu-24.04)
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Check out source
