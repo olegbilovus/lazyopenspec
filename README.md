@@ -30,7 +30,7 @@ go install github.com/olegbilovus/lazyopenspec@latest
 
 ### Prebuilt binaries
 
-Download a static binary for macOS, Linux, or Windows from
+Download a static binary for macOS (Apple Silicon), Linux, or Windows from
 [Releases](https://github.com/olegbilovus/lazyopenspec/releases), and optionally verify its SLSA provenance:
 
 ```sh

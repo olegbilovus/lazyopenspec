@@ -1,5 +1,6 @@
-# Cross-compiles static Go binaries for every selected platform, optionally
-# builds and publishes the multi-arch GHCR container image (via
+# Cross-compiles static Go binaries for every selected platform (Linux amd64/arm64,
+# macOS arm64 / Apple Silicon, Windows amd64/arm64; Intel macOS is not shipped),
+# optionally builds and publishes the multi-arch GHCR container image (via
 # release-docker.yml), generates SLSA build-provenance attestations for each
 # artifact, and uploads binaries to a GitHub release.
 #
@@ -40,10 +41,6 @@ on:
         default: true
       build_darwin_arm64:
         description: "Build binary for macOS arm64 (Apple Silicon)"
-        type: boolean
-        default: true
-      build_darwin_amd64:
-        description: "Build binary for macOS amd64 (Intel)"
         type: boolean
         default: true
       build_windows_amd64:
@@ -116,7 +113,6 @@ jobs:
           L_AMD64: ${{ inputs.build_linux_amd64 }}
           L_ARM64: ${{ inputs.build_linux_arm64 }}
           D_ARM64: ${{ inputs.build_darwin_arm64 }}
-          D_AMD64: ${{ inputs.build_darwin_amd64 }}
           W_AMD64: ${{ inputs.build_windows_amd64 }}
           W_ARM64: ${{ inputs.build_windows_arm64 }}
           DOCKER: ${{ inputs.build_docker }}
@@ -127,7 +123,7 @@ jobs:
           if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
             INPUT_RUN_CHECKS=true
             L_AMD64=true; L_ARM64=true
-            D_ARM64=true; D_AMD64=true
+            D_ARM64=true
             W_AMD64=true; W_ARM64=true
             DOCKER=true; LATEST=true
           fi
@@ -136,7 +132,6 @@ jobs:
           [ "$L_AMD64" = "true" ] && TARGETS+=("linux/amd64")
           [ "$L_ARM64" = "true" ] && TARGETS+=("linux/arm64")
           [ "$D_ARM64" = "true" ] && TARGETS+=("darwin/arm64")
-          [ "$D_AMD64" = "true" ] && TARGETS+=("darwin/amd64")
           [ "$W_AMD64" = "true" ] && TARGETS+=("windows/amd64")
           [ "$W_ARM64" = "true" ] && TARGETS+=("windows/arm64")
 
@@ -151,7 +146,7 @@ jobs:
           fi
 
           ALL_TARGETS=false
-          if [ ${#TARGETS[@]} -eq 6 ]; then
+          if [ ${#TARGETS[@]} -eq 5 ]; then
             ALL_TARGETS=true
           fi
 
