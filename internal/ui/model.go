@@ -266,6 +266,19 @@ func (m *Model) applySnapshot(next *spec.Snapshot) []tea.Cmd {
 	m.snap = next
 	m.now = time.Now()
 	events := spec.Diff(prev, next, m.now)
+	relinked := false
+	for _, e := range events {
+		if e.Kind == spec.EventArchived && e.Item == spec.ItemArchive {
+			name := spec.ArchiveName(e.ID)
+			for i := range m.events {
+				if m.events[i].Item == spec.ItemChange && m.events[i].ID == name {
+					m.events[i].Item = spec.ItemArchive
+					m.events[i].ID = e.ID
+					relinked = true
+				}
+			}
+		}
+	}
 	for i := len(events) - 1; i >= 0; i-- {
 		m.events = append([]spec.Event{events[i]}, m.events...)
 	}
@@ -293,6 +306,11 @@ func (m *Model) applySnapshot(next *spec.Snapshot) []tea.Cmd {
 		m.followEvent(events[len(events)-1])
 	}
 	m.clampAll()
+	if relinked && m.focus == panelActivity && !m.follow {
+		if i := m.cursors[panelActivity]; i < len(m.events) {
+			m.peekEvent(m.events[i])
+		}
+	}
 	return []tea.Cmd{m.refreshGit()}
 }
 
@@ -532,26 +550,100 @@ func (m *Model) scrollOrMove(delta int) {
 	m.lastList = m.focus
 }
 
-// peekEvent shows an activity item in the main pane without moving focus.
-func (m *Model) peekEvent(e spec.Event) {
-	p := map[spec.ItemKind]panelID{
-		spec.ItemChange: panelChanges, spec.ItemSpec: panelSpecs, spec.ItemArchive: panelArchive,
-	}[e.Item]
-	if i := m.indexOf(p, e.ID); i >= 0 {
-		m.cursors[p] = i
-		m.selected[p] = e.ID
-		m.lastList = p
-		if e.Rel != "" {
-			m.tabs[targetKey(p, e.ID)] = e.Rel
-		}
-		m.clampAll()
+func deltaCapability(rel string) (string, bool) {
+	inner, ok := strings.CutPrefix(rel, "specs/")
+	if !ok {
+		return "", false
 	}
+	capID, ok := strings.CutSuffix(inner, "/spec.md")
+	if !ok || capID == "" {
+		return "", false
+	}
+	return capID, true
+}
+
+func changeHasArtifact(c spec.Change, rel string) bool {
+	for _, a := range c.Artifacts {
+		if a.Rel == rel {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveEvent maps an activity event to a currently viewable panel, item ID,
+// and tab key, falling back from archived/removed active changes to Archive
+// and (for delta specs) to Specs.
+func (m Model) resolveEvent(e spec.Event) (panelID, string, string, bool) {
+	if m.snap == nil {
+		return 0, "", "", false
+	}
+	resolveArchiveOrSpec := func(archIdx int, wantRel string) (panelID, string, string, bool) {
+		c := m.snap.Archive[archIdx]
+		if wantRel != "" {
+			if capID, isDelta := deltaCapability(wantRel); isDelta && !changeHasArtifact(c, wantRel) {
+				if m.indexOf(panelSpecs, capID) >= 0 {
+					return panelSpecs, capID, "spec.md", true
+				}
+			}
+		}
+		return panelArchive, c.ID, wantRel, true
+	}
+
+	switch e.Item {
+	case spec.ItemChange:
+		if m.indexOf(panelChanges, e.ID) >= 0 {
+			return panelChanges, e.ID, e.Rel, true
+		}
+		for i, c := range m.snap.Archive {
+			if c.Name == e.ID {
+				return resolveArchiveOrSpec(i, e.Rel)
+			}
+		}
+		if capID, isDelta := deltaCapability(e.Rel); isDelta && m.indexOf(panelSpecs, capID) >= 0 {
+			return panelSpecs, capID, "spec.md", true
+		}
+	case spec.ItemArchive:
+		if i := m.indexOf(panelArchive, e.ID); i >= 0 {
+			return resolveArchiveOrSpec(i, e.Rel)
+		}
+		if capID, isDelta := deltaCapability(e.Rel); isDelta && m.indexOf(panelSpecs, capID) >= 0 {
+			return panelSpecs, capID, "spec.md", true
+		}
+	case spec.ItemSpec:
+		if m.indexOf(panelSpecs, e.ID) >= 0 {
+			return panelSpecs, e.ID, e.Rel, true
+		}
+	}
+	return 0, "", "", false
+}
+
+// peekEvent shows an activity item in the main pane without moving focus.
+// It reports whether the event resolved to an existing item.
+func (m *Model) peekEvent(e spec.Event) bool {
+	p, id, rel, ok := m.resolveEvent(e)
+	if !ok {
+		return false
+	}
+	i := m.indexOf(p, id)
+	if i < 0 {
+		return false
+	}
+	m.cursors[p] = i
+	m.selected[p] = id
+	m.lastList = p
+	if rel != "" {
+		m.tabs[targetKey(p, id)] = rel
+	}
+	m.clampAll()
+	return true
 }
 
 // jumpTo focuses the list containing an event's item.
 func (m *Model) jumpTo(e spec.Event) {
-	m.peekEvent(e)
-	m.focus = m.lastList
+	if m.peekEvent(e) {
+		m.focus = m.lastList
+	}
 }
 
 func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
