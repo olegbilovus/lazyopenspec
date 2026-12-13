@@ -1,0 +1,359 @@
+package ui
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/olegbilovus/lazyopenspec/internal/spec"
+)
+
+func copyFixtureRepo(t *testing.T, parent, name string) string {
+	t.Helper()
+	src, err := filepath.Abs("../../testdata/fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(parent, name)
+	err = filepath.WalkDir(src, func(path string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dst
+}
+
+func multiSessionModel(t *testing.T, w, h int, follow bool) (Model, string, string) {
+	t.Helper()
+	tmp := t.TempDir()
+	rootA := copyFixtureRepo(t, tmp, "repo-alpha")
+	rootB := copyFixtureRepo(t, tmp, "repo-beta")
+	snapA, err := spec.Load(rootA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapB, err := spec.Load(rootB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(Options{
+		Sessions: []SessionTarget{
+			{Root: rootA, Display: rootA},
+			{Root: rootB, Display: rootB},
+		},
+		Follow:   follow,
+		Interval: time.Hour,
+	})
+	m = step(t, m, tea.WindowSizeMsg{Width: w, Height: h})
+	m = step(t, m, loadedMsg{sessionID: m.sessions[0].id, snap: snapA})
+	m = step(t, m, loadedMsg{sessionID: m.sessions[1].id, snap: snapB})
+	return m, rootA, rootB
+}
+
+func TestMultiSessionBackgroundPollAndUnread(t *testing.T) {
+	m, _, rootB := multiSessionModel(t, 120, 40, true)
+
+	if m.active != 0 {
+		t.Fatalf("active = %d, want 0", m.active)
+	}
+	if got := m.View().WindowTitle; got != "lazyopenspec - repo-alpha" {
+		t.Fatalf("WindowTitle = %q, want %q", got, "lazyopenspec - repo-alpha")
+	}
+	if header := ansi.Strip(m.renderHeader()); !strings.Contains(header, "[1/2]") || strings.Contains(header, "new]") {
+		t.Fatalf("initial header = %q, want [1/2] without unread badge", header)
+	}
+	if m.sessions[0].unreadCount != 0 || m.sessions[1].unreadCount != 0 {
+		t.Fatalf("initial unread counts = (%d, %d), want (0, 0)", m.sessions[0].unreadCount, m.sessions[1].unreadCount)
+	}
+
+	// Select a specific change on session 0 to ensure background edits don't move it.
+	m = step(t, m, key("j"))
+	wantSelA := m.selected[panelChanges]
+
+	// Modify a file in background session 1 and deliver its loadedMsg.
+	tasksPath := filepath.Join(rootB, "openspec", "changes", "add-csv-export-filters", "tasks.md")
+	raw, err := os.ReadFile(tasksPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(string(raw), "- [ ]", "- [x]", 1)
+	if updated == string(raw) {
+		updated += "\n- [ ] extra test task\n"
+	}
+	if err := os.WriteFile(tasksPath, []byte(updated), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(tasksPath, future, future); err != nil {
+		t.Fatal(err)
+	}
+	snapB2, err := spec.Load(rootB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = step(t, m, loadedMsg{sessionID: m.sessions[1].id, snap: snapB2})
+
+	if m.active != 0 {
+		t.Fatalf("background edit switched active session to %d", m.active)
+	}
+	if m.selected[panelChanges] != wantSelA {
+		t.Fatalf("active session selection changed to %q, want %q", m.selected[panelChanges], wantSelA)
+	}
+	if m.sessions[1].unreadCount == 0 {
+		t.Fatalf("expected background session unreadCount > 0")
+	}
+	if m.sessions[1].lastActivityAt.IsZero() || m.sessions[1].lastActivityDetail == "" {
+		t.Fatalf("expected background session lastActivity metadata, got at=%v detail=%q", m.sessions[1].lastActivityAt, m.sessions[1].lastActivityDetail)
+	}
+	header := ansi.Strip(m.renderHeader())
+	if !strings.Contains(header, "[1/2 · +") || !strings.Contains(header, "new]") {
+		t.Fatalf("header = %q, want unread badge [1/2 · +N new]", header)
+	}
+
+	// Open switcher and check unread indicator and badge in rendered overlay.
+	m = step(t, m, key("x"))
+	if !m.showSessions {
+		t.Fatal("expected showSessions to be true after pressing x")
+	}
+	overlay := ansi.Strip(m.View().Content)
+	if !strings.Contains(overlay, "Sessions (2)") || !strings.Contains(overlay, "●") || !strings.Contains(overlay, "new") {
+		t.Fatalf("overlay missing expected session indicators:\n%s", overlay)
+	}
+
+	// Quick-jump to session 2 with "2".
+	m = step(t, m, key("2"))
+	if m.showSessions {
+		t.Fatal("expected overlay to close after quick jump")
+	}
+	if m.active != 1 {
+		t.Fatalf("active = %d, want 1", m.active)
+	}
+	if m.sessions[1].unreadCount != 0 {
+		t.Fatalf("unreadCount after switching = %d, want 0", m.sessions[1].unreadCount)
+	}
+	if got := m.View().WindowTitle; got != "lazyopenspec - repo-beta" {
+		t.Fatalf("WindowTitle = %q, want %q", got, "lazyopenspec - repo-beta")
+	}
+	if header := ansi.Strip(m.renderHeader()); !strings.Contains(header, "[2/2]") || strings.Contains(header, "new]") {
+		t.Fatalf("header after switch = %q, want [2/2] without unread badge", header)
+	}
+}
+
+func TestSessionSwitcherPreservesPerSessionState(t *testing.T) {
+	m, _, _ := multiSessionModel(t, 120, 40, false)
+
+	// Customize session 0: switch to Specs panel and move down.
+	m = step(t, m, key("2"))
+	m = step(t, m, key("j"))
+	wantFocusA := m.focus
+	wantCursorA := m.cursors[panelSpecs]
+
+	// Switch to session 1 via x -> j -> enter.
+	m = step(t, m, key("x"))
+	m = step(t, m, key("j"))
+	m = step(t, m, key("enter"))
+	if m.active != 1 || m.showSessions {
+		t.Fatalf("after j+enter: active=%d showSessions=%v", m.active, m.showSessions)
+	}
+	if m.focus != panelChanges {
+		t.Fatalf("session 1 focus = %v, want panelChanges", m.focus)
+	}
+
+	// Open overlay and cancel with esc; active session must stay 1.
+	m = step(t, m, key("x"))
+	m = step(t, m, key("k"))
+	m = step(t, m, key("esc"))
+	if m.showSessions || m.active != 1 {
+		t.Fatalf("after esc: active=%d showSessions=%v", m.active, m.showSessions)
+	}
+
+	// Switch back to session 0 via x -> k -> enter and confirm preserved state.
+	m = step(t, m, key("x"))
+	m = step(t, m, key("k"))
+	m = step(t, m, key("enter"))
+	if m.active != 0 {
+		t.Fatalf("active = %d, want 0", m.active)
+	}
+	if m.focus != wantFocusA || m.cursors[panelSpecs] != wantCursorA {
+		t.Fatalf("session 0 state lost: focus=%v cursor=%d, want focus=%v cursor=%d", m.focus, m.cursors[panelSpecs], wantFocusA, wantCursorA)
+	}
+}
+
+func TestSessionSwitcherHeaderPillAndRowClicks(t *testing.T) {
+	m, _, _ := multiSessionModel(t, 120, 40, false)
+
+	_, x0, x1 := m.renderHeaderWithPill()
+	if x1 <= x0 {
+		t.Fatalf("expected non-empty header pill bounds, got [%d, %d)", x0, x1)
+	}
+
+	// Clicking the header pill opens the switcher.
+	m = step(t, m, tea.MouseClickMsg{X: x0 + 1, Y: 0, Button: tea.MouseLeft})
+	if !m.showSessions {
+		t.Fatal("clicking header pill did not open session switcher")
+	}
+
+	// Clicking the header pill again toggles it closed.
+	m = step(t, m, tea.MouseClickMsg{X: x0 + 1, Y: 0, Button: tea.MouseLeft})
+	if m.showSessions {
+		t.Fatal("clicking header pill while open did not close session switcher")
+	}
+
+	// Open again and click session row 1 (index 1 -> Y = body.y + 2 + 1).
+	m = step(t, m, tea.MouseClickMsg{X: x0 + 1, Y: 0, Button: tea.MouseLeft})
+	g := m.geometry()
+	m = step(t, m, tea.MouseClickMsg{X: g.body.x + 5, Y: g.body.y + 3, Button: tea.MouseLeft})
+	if m.showSessions {
+		t.Fatal("clicking a session row did not close switcher")
+	}
+	if m.active != 1 {
+		t.Fatalf("clicking row 1 set active = %d, want 1", m.active)
+	}
+}
+
+func TestSessionSwitcherAddAndRemoveFlows(t *testing.T) {
+	tmp := t.TempDir()
+	rootA := copyFixtureRepo(t, tmp, "repo-alpha")
+	rootB := copyFixtureRepo(t, tmp, "repo-beta")
+	snapA, err := spec.Load(rootA)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m := New(Options{Root: rootA, Display: rootA, Interval: time.Hour})
+	m = step(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
+	m = step(t, m, loadedMsg{sessionID: m.sessions[0].id, snap: snapA})
+
+	// Single session must not render a session pill.
+	if _, x0, x1 := m.renderHeaderWithPill(); x1 > x0 {
+		t.Fatalf("single session should not render pill, got [%d, %d)", x0, x1)
+	}
+
+	// Open overlay; pressing d with 1 session is a no-op.
+	m = step(t, m, key("x"))
+	m = step(t, m, key("d"))
+	if len(m.sessions) != 1 {
+		t.Fatalf("len(sessions) = %d after d on single session, want 1", len(m.sessions))
+	}
+
+	// Press a, submit invalid path -> inline error, stays in add mode.
+	m = step(t, m, key("a"))
+	if !m.addingSession {
+		t.Fatal("expected addingSession=true after pressing a")
+	}
+	m.sessionInput.SetValue(filepath.Join(tmp, "does-not-exist"))
+	m = step(t, m, key("enter"))
+	if !m.addingSession || m.sessionInputErr == "" {
+		t.Fatalf("expected inline error for missing path, adding=%v err=%q", m.addingSession, m.sessionInputErr)
+	}
+
+	// Esc cancels add mode without closing overlay.
+	m = step(t, m, key("esc"))
+	if m.addingSession || !m.showSessions {
+		t.Fatalf("after esc from add mode: adding=%v show=%v", m.addingSession, m.showSessions)
+	}
+
+	// Add quoted path to repo-beta.
+	m = step(t, m, key("a"))
+	m.sessionInput.SetValue(`"` + rootB + `"`)
+	next, cmd := m.Update(key("enter"))
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("expected scan+git cmd when adding a new session")
+	}
+	if len(m.sessions) != 2 || m.active != 1 || m.showSessions {
+		t.Fatalf("after adding repo-beta: len=%d active=%d show=%v", len(m.sessions), m.active, m.showSessions)
+	}
+
+	// Switch back to session 0, then add repo-beta again -> deduplicates & switches.
+	m = step(t, m, key("x"))
+	m = step(t, m, key("1"))
+	if m.active != 0 {
+		t.Fatalf("active = %d, want 0", m.active)
+	}
+	m = step(t, m, key("x"))
+	m = step(t, m, key("a"))
+	m.sessionInput.SetValue(rootB)
+	m = step(t, m, key("enter"))
+	if len(m.sessions) != 2 || m.active != 1 || m.showSessions {
+		t.Fatalf("duplicate add should switch without duplicating: len=%d active=%d show=%v", len(m.sessions), m.active, m.showSessions)
+	}
+
+	// Remove active session 1 with d -> falls back cleanly to session 0.
+	m = step(t, m, key("x"))
+	m = step(t, m, key("d"))
+	if len(m.sessions) != 1 || m.active != 0 {
+		t.Fatalf("after removing active session: len=%d active=%d", len(m.sessions), m.active)
+	}
+}
+
+func TestExpandUserPath(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no user home dir")
+	}
+	if got := expandUserPath(`  "~/projects/demo"  `); got != filepath.Join(home, "projects", "demo") {
+		t.Errorf("expandUserPath quoted tilde = %q", got)
+	}
+	if got := expandUserPath(`'~'`); got != home {
+		t.Errorf("expandUserPath tilde = %q, want %q", got, home)
+	}
+	if got := expandUserPath("   "); got != "" {
+		t.Errorf("expandUserPath blank = %q, want empty", got)
+	}
+}
+
+func TestSessionsOverlayFitsTerminal(t *testing.T) {
+	for _, size := range [][2]int{{160, 45}, {80, 24}, {84, 46}, {40, 10}, {20, 5}, {3, 2}, {1, 1}} {
+		m, _, _ := multiSessionModel(t, size[0], size[1], false)
+		m.sessions[1].unreadCount = 3
+		m.sessions[1].lastActivityAt = time.Now()
+		m.sessions[1].lastActivityDetail = "tasks 1/4 → 2/4 in add-due-dates"
+
+		states := []struct {
+			name string
+			fn   func(Model) Model
+		}{
+			{"pill", func(m Model) Model { return m }},
+			{"switcher", func(m Model) Model { return step(t, m, key("x")) }},
+			{"add-input", func(m Model) Model { return step(t, m, key("a")) }},
+			{"add-error", func(m Model) Model {
+				m.sessionInput.SetValue("nonexistent-dir-xyz")
+				return step(t, m, key("enter"))
+			}},
+		}
+		for _, st := range states {
+			m = st.fn(m)
+			lines := strings.Split(m.View().Content, "\n")
+			if len(lines) != size[1] {
+				t.Fatalf("%dx%d (%s): %d lines, want %d", size[0], size[1], st.name, len(lines), size[1])
+			}
+			for i, l := range lines {
+				if w := ansi.StringWidth(l); w > size[0] {
+					t.Fatalf("%dx%d (%s): line %d is %d wide", size[0], size[1], st.name, i, w)
+				}
+			}
+		}
+	}
+}

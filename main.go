@@ -6,7 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"runtime"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -30,26 +32,60 @@ func versionString() string {
 	return "dev"
 }
 
+func resolveSessions(paths []string) ([]ui.SessionTarget, error) {
+	if len(paths) == 0 {
+		paths = []string{"."}
+	}
+	seen := make(map[string]bool, len(paths))
+	targets := make([]ui.SessionTarget, 0, len(paths))
+	for _, p := range paths {
+		root, err := spec.FindRoot(p)
+		if err != nil {
+			return nil, err
+		}
+		key := root
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(key)
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		targets = append(targets, ui.SessionTarget{
+			Root:    root,
+			Display: spec.DisplayRoot(p, root),
+		})
+	}
+	return targets, nil
+}
+
+func parseArgs(args []string, fs *flag.FlagSet) ([]string, error) {
+	var positional []string
+	for len(args) > 0 {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		args = fs.Args()
+		if len(args) == 0 {
+			break
+		}
+		positional, args = append(positional, args[0]), args[1:]
+	}
+	return positional, nil
+}
+
 func main() {
 	interval := flag.Duration("interval", 400*time.Millisecond, "how often to poll openspec/ for edits")
 	follow := flag.Bool("follow", false, "start in follow mode (jump to whatever changes)")
 	portrait := flag.String("portrait", "auto", "stack panels above the main pane like lazygit's portraitMode: auto (when <=84 cols and >=46 rows), always, never")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: lazyopenspec [flags] [path]\n\n")
-		fmt.Fprintf(os.Stderr, "Watches the openspec/ directory of the repo containing path (default: .).\n\n")
+		fmt.Fprintf(os.Stderr, "usage: lazyopenspec [flags] [path...]\n\n")
+		fmt.Fprintf(os.Stderr, "Watches the openspec/ directory of each repo containing path (default: .).\n\n")
 		flag.PrintDefaults()
 	}
-	// Accept flags before or after the path: `lazyopenspec ~/repo --follow`.
-	var positional []string
-	for args := os.Args[1:]; ; {
-		_ = flag.CommandLine.Parse(args) // ExitOnError handles failures
-		args = flag.Args()
-		if len(args) == 0 {
-			break
-		}
-		positional, args = append(positional, args[0]), args[1:]
-	}
+	// Accept flags before, between, or after paths: `lazyopenspec ~/repo-a --follow ~/repo-b`.
+	positional, _ := parseArgs(os.Args[1:], flag.CommandLine) // ExitOnError handles failures
 	if *showVersion {
 		fmt.Println("lazyopenspec", versionString())
 		return
@@ -61,18 +97,20 @@ func main() {
 		os.Exit(2)
 	}
 
-	start := "."
-	if len(positional) > 0 {
-		start = positional[0]
-	}
-	root, err := spec.FindRoot(start)
+	targets, err := resolveSessions(positional)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "lazyopenspec:", err)
 		os.Exit(1)
 	}
-	display := spec.DisplayRoot(start, root)
 
-	p := tea.NewProgram(ui.New(ui.Options{Root: root, Display: display, Interval: *interval, Follow: *follow, Portrait: portraitMode}))
+	p := tea.NewProgram(ui.New(ui.Options{
+		Root:     targets[0].Root,
+		Display:  targets[0].Display,
+		Sessions: targets,
+		Interval: *interval,
+		Follow:   *follow,
+		Portrait: portraitMode,
+	}))
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "lazyopenspec:", err)
 		os.Exit(1)

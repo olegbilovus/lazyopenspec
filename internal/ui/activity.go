@@ -67,8 +67,8 @@ func snapshotFileContent(snap *spec.Snapshot, item spec.ItemKind, id, rel string
 // seedActiveChanges populates Activity on initial load with all artifacts of
 // active (unarchived) changes as v1, ordered newest-first by ModTime, so users
 // can immediately read and diff them without waiting for a new edit.
-func (m *Model) seedActiveChanges(snap *spec.Snapshot) {
-	if snap == nil || len(m.activity) > 0 {
+func (s *sessionState) seedActiveChanges(snap *spec.Snapshot) {
+	if snap == nil || len(s.activity) > 0 {
 		return
 	}
 	type item struct {
@@ -93,7 +93,7 @@ func (m *Model) seedActiveChanges(snap *spec.Snapshot) {
 	if len(items) > maxEvents {
 		items = items[:maxEvents]
 	}
-	m.activity = make([]activityEntry, 0, len(items))
+	s.activity = make([]activityEntry, 0, len(items))
 	for _, it := range items {
 		ev := spec.Event{
 			Time:   it.art.ModTime,
@@ -103,7 +103,7 @@ func (m *Model) seedActiveChanges(snap *spec.Snapshot) {
 			Rel:    it.art.Rel,
 			Detail: it.art.Rel,
 		}
-		m.activity = append(m.activity, activityEntry{
+		s.activity = append(s.activity, activityEntry{
 			key:   activityFileKey(spec.ItemChange, it.changeID, it.art.Rel),
 			event: ev,
 			versions: []fileVersion{
@@ -115,25 +115,25 @@ func (m *Model) seedActiveChanges(snap *spec.Snapshot) {
 
 // recordActivity folds incoming diff events into grouped Activity entries,
 // capturing in-memory file versions and re-linking archived change entries.
-func (m *Model) recordActivity(prev, next *spec.Snapshot, events []spec.Event, anchor *activityRowID) bool {
+func (s *sessionState) recordActivity(prev, next *spec.Snapshot, events []spec.Event, anchor *activityRowID) bool {
 	relinked := false
 	for _, e := range events {
 		if e.Kind == spec.EventArchived && e.Item == spec.ItemArchive {
 			name := spec.ArchiveName(e.ID)
-			for i := range m.activity {
-				ev := &m.activity[i].event
+			for i := range s.activity {
+				ev := &s.activity[i].event
 				if ev.Item == spec.ItemChange && ev.ID == name {
-					oldKey := m.activity[i].key
+					oldKey := s.activity[i].key
 					ev.Item = spec.ItemArchive
 					ev.ID = e.ID
 					if ev.Rel != "" {
 						newKey := activityFileKey(spec.ItemArchive, e.ID, ev.Rel)
-						m.activity[i].key = newKey
-						if m.expandedActivity == oldKey {
-							m.expandedActivity = newKey
+						s.activity[i].key = newKey
+						if s.expandedActivity == oldKey {
+							s.expandedActivity = newKey
 						}
-						if m.activeActivity.key == oldKey {
-							m.activeActivity.key = newKey
+						if s.activeActivity.key == oldKey {
+							s.activeActivity.key = newKey
 						}
 						if anchor != nil && anchor.key == oldKey {
 							anchor.key = newKey
@@ -149,7 +149,7 @@ func (m *Model) recordActivity(prev, next *spec.Snapshot, events []spec.Event, a
 		if e.Rel != "" && e.Kind != spec.EventRemoved {
 			nextContent, _, hasNext := snapshotFileContent(next, e.Item, e.ID, e.Rel)
 			fk := activityFileKey(e.Item, e.ID, e.Rel)
-			idx := slices.IndexFunc(m.activity, func(a activityEntry) bool { return a.key == fk })
+			idx := slices.IndexFunc(s.activity, func(a activityEntry) bool { return a.key == fk })
 			if idx < 0 {
 				entry := activityEntry{key: fk, event: e}
 				prevContent, prevMod, hasPrev := snapshotFileContent(prev, e.Item, e.ID, e.Rel)
@@ -168,9 +168,9 @@ func (m *Model) recordActivity(prev, next *spec.Snapshot, events []spec.Event, a
 						{num: 1, time: e.Time, content: nextContent, detail: e.Detail},
 					}
 				}
-				m.activity = append([]activityEntry{entry}, m.activity...)
+				s.activity = append([]activityEntry{entry}, s.activity...)
 			} else {
-				entry := m.activity[idx]
+				entry := s.activity[idx]
 				entry.event = e
 				if hasNext {
 					n := len(entry.versions)
@@ -191,33 +191,33 @@ func (m *Model) recordActivity(prev, next *spec.Snapshot, events []spec.Event, a
 						entry.versions[n-1].detail = e.Detail
 					}
 				}
-				m.activity = slices.Delete(m.activity, idx, idx+1)
-				m.activity = append([]activityEntry{entry}, m.activity...)
+				s.activity = slices.Delete(s.activity, idx, idx+1)
+				s.activity = append([]activityEntry{entry}, s.activity...)
 			}
 			continue
 		}
 
-		m.activitySeq++
+		s.activitySeq++
 		entry := activityEntry{
-			key:   fmt.Sprintf("ev:%d", m.activitySeq),
+			key:   fmt.Sprintf("ev:%d", s.activitySeq),
 			event: e,
 		}
-		m.activity = append([]activityEntry{entry}, m.activity...)
+		s.activity = append([]activityEntry{entry}, s.activity...)
 	}
 
-	if len(m.activity) > maxEvents {
-		m.activity = m.activity[:maxEvents]
+	if len(s.activity) > maxEvents {
+		s.activity = s.activity[:maxEvents]
 	}
 	return relinked
 }
 
 // activityRows returns the flattened list of parent rows plus the expanded
 // entry's child version rows (newest-first: vN..v1).
-func (m Model) activityRows() []activityRow {
-	rows := make([]activityRow, 0, len(m.activity)+8)
-	for i, entry := range m.activity {
+func (s *sessionState) activityRows() []activityRow {
+	rows := make([]activityRow, 0, len(s.activity)+8)
+	for i, entry := range s.activity {
 		rows = append(rows, activityRow{entryIdx: i, versionIdx: -1})
-		if entry.key == m.expandedActivity && len(entry.versions) > 0 {
+		if entry.key == s.expandedActivity && len(entry.versions) > 0 {
 			for v := len(entry.versions) - 1; v >= 0; v-- {
 				rows = append(rows, activityRow{entryIdx: i, versionIdx: v})
 			}
@@ -226,32 +226,32 @@ func (m Model) activityRows() []activityRow {
 	return rows
 }
 
-func (m Model) activityRowAt(i int) (activityRow, bool) {
-	rows := m.activityRows()
+func (s *sessionState) activityRowAt(i int) (activityRow, bool) {
+	rows := s.activityRows()
 	if i < 0 || i >= len(rows) {
 		return activityRow{}, false
 	}
 	return rows[i], true
 }
 
-func (m Model) activityRowIDAt(i int) activityRowID {
-	row, ok := m.activityRowAt(i)
+func (s *sessionState) activityRowIDAt(i int) activityRowID {
+	row, ok := s.activityRowAt(i)
 	if !ok {
 		return activityRowID{}
 	}
-	entry := m.activity[row.entryIdx]
+	entry := s.activity[row.entryIdx]
 	if row.versionIdx < 0 {
 		return activityRowID{key: entry.key}
 	}
 	return activityRowID{key: entry.key, versionNum: entry.versions[row.versionIdx].num}
 }
 
-func (m Model) findActivityRow(id activityRowID) int {
+func (s *sessionState) findActivityRow(id activityRowID) int {
 	if id.key == "" {
 		return -1
 	}
-	for i, row := range m.activityRows() {
-		entry := m.activity[row.entryIdx]
+	for i, row := range s.activityRows() {
+		entry := s.activity[row.entryIdx]
 		if entry.key != id.key {
 			continue
 		}

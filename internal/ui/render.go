@@ -20,6 +20,8 @@ func (m Model) render() string {
 	g := m.geometry()
 	var body string
 	switch {
+	case m.showSessions:
+		body = m.renderSessionsOverlay(g.body)
 	case m.showHelp:
 		body = box(m.theme, m.theme.title.Render("Keys"), "", m.helpText(g.body.w-2), g.body.w, g.body.h, true)
 	case m.zoom:
@@ -54,13 +56,33 @@ func (m Model) render() string {
 }
 
 func (m Model) renderHeader() string {
+	line, _, _ := m.renderHeaderWithPill()
+	return line
+}
+
+func (m Model) renderHeaderWithPill() (string, int, int) {
 	th := m.theme
 	sep := th.subtle.Render("  │  ")
-	shown := m.opts.Display
+	shown := m.display
 	if shown == "" {
-		shown = m.opts.Root
+		shown = m.root
 	}
-	left := []string{th.title.Render(" lazyopenspec"), th.bold.Render(tildePath(shown))}
+	appPart := th.title.Render(" lazyopenspec")
+	pillX0, pillX1 := 0, 0
+	if len(m.sessions) > 1 {
+		otherUnread := m.otherUnreadCount()
+		var pill string
+		if otherUnread > 0 {
+			pill = th.freshSt.Render(fmt.Sprintf("[%d/%d · +%d new]", m.active+1, len(m.sessions), otherUnread))
+		} else {
+			pill = th.renSt.Render(fmt.Sprintf("[%d/%d]", m.active+1, len(m.sessions)))
+		}
+		pillX0 = lipgloss.Width(appPart) + 1
+		pillX1 = pillX0 + lipgloss.Width(pill)
+		appPart += " " + pill
+	}
+	pathPart := th.bold.Render(tildePath(shown))
+	left := []string{appPart, pathPart}
 	if m.git.Branch != "" {
 		branch := " " + m.git.Branch
 		if n := len(m.git.Dirty); n > 0 {
@@ -99,7 +121,16 @@ func (m Model) renderHeader() string {
 		status = "last edit " + ago(m.now, m.lastSeen)
 	}
 	right = append(right, live+" "+th.muted.Render(status)+" ")
-	return spread(strings.Join(left, sep), strings.Join(right, sep), m.width)
+	rightStr := strings.Join(right, sep)
+	if pillX1 > pillX0 {
+		maxL := max(m.width-lipgloss.Width(rightStr)-1, 0)
+		if pillX0 >= maxL {
+			pillX0, pillX1 = 0, 0
+		} else if pillX1 > maxL {
+			pillX1 = maxL
+		}
+	}
+	return spread(strings.Join(left, sep), rightStr, m.width), pillX0, pillX1
 }
 
 func (m Model) renderFooter() string {
@@ -139,7 +170,7 @@ func (m Model) renderFooter() string {
 			hints = append(hints, hint("s", "sort"))
 		}
 	}
-	hints = append(hints, hint("f", "follow"), hint("z", "zoom"), hint("?", "help"), hint("q", "quit"))
+	hints = append(hints, hint("x", "sessions"), hint("f", "follow"), hint("z", "zoom"), hint("?", "help"), hint("q", "quit"))
 	left := " " + strings.Join(hints, "  ")
 	if m.copyNotice != "" && (m.copyUntil.IsZero() || m.now.Before(m.copyUntil)) {
 		return spread(left, th.addSt.Render(m.copyNotice)+" ", m.width)
@@ -167,6 +198,7 @@ func (m Model) helpText(w int) string {
 		{"s", "sort changes by name / most recently edited"},
 		{"z", "zoom main pane"},
 		{"v", "toggle vertical stack (portrait) layout"},
+		{"x", "open session switcher (multi-directory tracking)"},
 		{"c", "clear activity log"},
 		{"r", "force reload"},
 		{"q", "quit"},

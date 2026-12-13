@@ -178,7 +178,7 @@ func (m *Model) syncMain() tea.Cmd {
 	case m.snap != nil && !m.snap.Exists:
 		content = m.theme.muted.Render(fmt.Sprintf(
 			"\n  No %s/ directory in %s yet.\n  Waiting for one to appear (run `openspec init`).",
-			spec.DirName, m.opts.Root))
+			spec.DirName, m.root))
 	case !t.ok:
 		content = m.theme.muted.Render("\n  Nothing selected.")
 	case !hasTab:
@@ -297,11 +297,12 @@ func (m *Model) diffContent(tb tab, dirty string, width int) (string, bool, tea.
 	var cmd tea.Cmd
 	if (!havePrev || prev.key != key) && !m.diffReq[key] {
 		m.diffReq[key] = true
-		root, path := m.opts.Root, tb.path
+		sid := m.id
+		root, path := m.root, tb.path
 		untracked := dirty == "??"
 		cmd = func() tea.Msg {
 			text, err := gitx.Diff(root, path, untracked)
-			return diffMsg{path: path, key: key, text: text, err: err}
+			return diffMsg{sessionID: sid, path: path, key: key, text: text, err: err}
 		}
 	}
 	switch {
@@ -344,7 +345,7 @@ func (m Model) colorDiff(diff, headerPath, sourceBadge string, width int) string
 }
 
 func (m Model) relPath(path string) string {
-	if rel, err := filepath.Rel(m.opts.Root, path); err == nil {
+	if rel, err := filepath.Rel(m.root, path); err == nil {
 		return rel
 	}
 	return path

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/bubbles/v2/viewport"
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/olegbilovus/lazyopenspec/internal/gitx"
@@ -42,8 +42,9 @@ const (
 
 // Options configure the UI.
 type Options struct {
-	Root     string // repository root, symlinks resolved
-	Display  string // root as the user typed it, for the header
+	Root     string          // repository root, symlinks resolved (used when Sessions is empty)
+	Display  string          // root as the user typed it, for the header
+	Sessions []SessionTarget // initial directory sessions; falls back to Root/Display
 	Interval time.Duration
 	Follow   bool
 	Portrait PortraitMode // stack panels above the main pane: auto, always, never
@@ -51,17 +52,25 @@ type Options struct {
 
 type (
 	pollMsg    time.Time
-	scannedMsg spec.Fingerprint
-	loadedMsg  struct {
-		snap *spec.Snapshot
-		err  error
+	scannedMsg struct {
+		sessionID int
+		fp        spec.Fingerprint
 	}
-	gitMsg  gitx.Status
+	loadedMsg struct {
+		sessionID int
+		snap      *spec.Snapshot
+		err       error
+	}
+	gitMsg struct {
+		sessionID int
+		status    gitx.Status
+	}
 	diffMsg struct {
-		path string
-		key  string // path + mtime + git status the diff was taken at
-		text string
-		err  error
+		sessionID int
+		path      string
+		key       string // path + mtime + git status the diff was taken at
+		text      string
+		err       error
 	}
 	editorDoneMsg struct{ err error }
 	copyExpireMsg struct{ seq int }
@@ -69,55 +78,32 @@ type (
 
 // Model is the root Bubble Tea model.
 type Model struct {
+	*sessionState
+
 	opts  Options
 	theme theme
 
 	width, height int
-	focus         panelID
-	lastList      panelID // list panel driving the main pane
-	cursors       [numLists]int
-	offsets       [numLists]int
-	selected      [numLists]string // selected item ID per list, kept across reloads
-	sortRecent    bool
-	follow        bool
-	diffMode      bool
-	diffTotal     bool
 	zoom          bool
 	showHelp      bool
 	portraitMode  PortraitMode
 
-	snap             *spec.Snapshot
-	fp               spec.Fingerprint
-	loading          bool
-	err              error
-	git              gitx.Status
-	gitAt            time.Time
-	gitBusy          bool            // a git read is in flight
-	gitAgain         bool            // another read was requested while busy
-	activity         []activityEntry // newest first, grouped by file
-	activitySeq      int
-	expandedActivity string        // key of currently expanded Activity file entry
-	fromActivity     bool          // main pane is showing a captured Activity version
-	activeActivity   activityRowID // entry + version shown when fromActivity is true
-	now              time.Time
-	lastSeen         time.Time // time of the most recent event
+	sessions        []*sessionState
+	active          int
+	nextSessionID   int
+	showSessions    bool
+	sessionCursor   int
+	sessionOffset   int
+	addingSession   bool
+	sessionInput    textinput.Model
+	sessionInputErr string
 
-	vp            viewport.Model
-	tabs          map[string]string // target key -> selected tab key
-	scroll        map[string]int    // content key -> remembered y offset
-	mainKey       string            // identity of the content currently in vp
-	viewKey       string            // target/tab/mode shown in vp, for scroll memory
-	rawContent    string            // raw tab content last rendered into vp
-	docLines      []string          // unhighlighted rendered lines currently in vp
-	docSelectable bool              // whether vp currently shows selectable doc content
-	sel           selection         // active mouse drag selection in vp
+	now           time.Time
 	copyClipboard func(string) tea.Cmd
 	copyNotice    string
 	copyUntil     time.Time
 	copySeq       int
 	renderer      *mdRenderer
-	diffs         map[string]diffMsg // latest diff per path
-	diffReq       map[string]bool    // diff keys currently being fetched
 }
 
 // New constructs the root model.
@@ -125,53 +111,69 @@ func New(opts Options) Model {
 	if opts.Interval <= 0 {
 		opts.Interval = defaultPollMs * time.Millisecond
 	}
-	vp := viewport.New()
-	vp.MouseWheelEnabled = false // the root model routes wheel events
+	now := time.Now()
+	targets := opts.Sessions
+	if len(targets) == 0 {
+		targets = []SessionTarget{{Root: opts.Root, Display: opts.Display}}
+	}
+	sessions := make([]*sessionState, 0, len(targets))
+	nextID := 0
+	for _, t := range targets {
+		nextID++
+		sessions = append(sessions, newSessionState(nextID, t, opts.Follow, now))
+	}
 	return Model{
+		sessionState:  sessions[0],
 		opts:          opts,
 		theme:         newTheme(true),
-		follow:        opts.Follow,
 		portraitMode:  opts.Portrait,
-		vp:            vp,
-		tabs:          map[string]string{},
-		scroll:        map[string]int{},
+		sessions:      sessions,
+		active:        0,
+		nextSessionID: nextID,
+		sessionInput:  newSessionInput(),
+		now:           now,
 		copyClipboard: copyToClipboardCmd,
 		renderer:      newMDRenderer(),
-		diffs:         map[string]diffMsg{},
-		diffReq:       map[string]bool{},
-		now:           time.Now(),
 	}
 }
 
-// Init starts the first load, git read, and poll loop.
+// Init starts the first scan for every session and starts the global poll loop.
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(tea.RequestBackgroundColor, m.scanCmd())
+	cmds := []tea.Cmd{tea.RequestBackgroundColor, m.pollCmd()}
+	for _, s := range m.sessions {
+		s.scanning = true
+		cmds = append(cmds, m.scanCmd(s))
+	}
+	return tea.Batch(cmds...)
 }
 
-func (m Model) scanCmd() tea.Cmd {
-	dir := filepath.Join(m.opts.Root, spec.DirName)
-	return func() tea.Msg { return scannedMsg(spec.Scan(dir)) }
+func (m Model) scanCmd(s *sessionState) tea.Cmd {
+	id := s.id
+	dir := filepath.Join(s.root, spec.DirName)
+	return func() tea.Msg { return scannedMsg{sessionID: id, fp: spec.Scan(dir)} }
 }
 
-func (m Model) loadCmd() tea.Cmd {
-	root := m.opts.Root
+func (m Model) loadCmd(s *sessionState) tea.Cmd {
+	id := s.id
+	root := s.root
 	return func() tea.Msg {
 		snap, err := spec.Load(root)
-		return loadedMsg{snap, err}
+		return loadedMsg{sessionID: id, snap: snap, err: err}
 	}
 }
 
-// refreshGit starts a git read unless one is in flight, in which case it
-// queues exactly one more so results never arrive out of order.
-func (m *Model) refreshGit() tea.Cmd {
-	if m.gitBusy {
-		m.gitAgain = true
+// refreshGitFor starts a git read for s unless one is in flight, in which case
+// it queues exactly one more so results never arrive out of order.
+func (m *Model) refreshGitFor(s *sessionState) tea.Cmd {
+	if s.gitBusy {
+		s.gitAgain = true
 		return nil
 	}
-	m.gitBusy, m.gitAt = true, m.now
-	root := m.opts.Root
+	s.gitBusy, s.gitAt = true, m.now
+	id := s.id
+	root := s.root
 	dir := filepath.Join(root, spec.DirName)
-	return func() tea.Msg { return gitMsg(gitx.Read(root, dir)) }
+	return func() tea.Msg { return gitMsg{sessionID: id, status: gitx.Read(root, dir)} }
 }
 
 func (m Model) pollCmd() tea.Cmd {
@@ -185,21 +187,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.clampAll()
+		m.clampSessionCursor()
 
 	case tea.BackgroundColorMsg:
 		m.theme = newTheme(msg.IsDark())
-		m.mainKey = "" // re-render markdown with the new style
+		for _, s := range m.sessions {
+			s.mainKey = "" // re-render markdown with the new style
+		}
 
 	case scannedMsg:
 		// The fingerprint is only recorded when a load starts, so edits that
 		// land while a load is in flight are caught by the next scan.
-		fp := spec.Fingerprint(msg)
-		if !m.loading && (m.fp == nil || len(m.fp.Changed(fp)) > 0) {
-			m.fp = fp
-			m.loading = true
-			cmds = append(cmds, m.loadCmd())
+		if s := m.sessionByID(msg.sessionID); s != nil {
+			s.scanning = false
+			if !s.loading && (s.fp == nil || len(s.fp.Changed(msg.fp)) > 0) {
+				s.fp = msg.fp
+				s.loading = true
+				cmds = append(cmds, m.loadCmd(s))
+			}
 		}
-		cmds = append(cmds, m.pollCmd())
 
 	case pollMsg:
 		m.now = time.Time(msg)
@@ -207,32 +213,44 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.copyNotice = ""
 			m.copyUntil = time.Time{}
 		}
-		cmds = append(cmds, m.scanCmd())
-		if m.now.Sub(m.gitAt) >= gitEvery {
-			cmds = append(cmds, m.refreshGit())
+		for _, s := range m.sessions {
+			if !s.scanning {
+				s.scanning = true
+				cmds = append(cmds, m.scanCmd(s))
+			}
+			if m.now.Sub(s.gitAt) >= gitEvery {
+				cmds = append(cmds, m.refreshGitFor(s))
+			}
 		}
+		cmds = append(cmds, m.pollCmd())
 
 	case loadedMsg:
-		m.loading = false
-		m.err = msg.err
-		if msg.err != nil {
-			m.fp = nil // retry on the next poll even if nothing else changes
-		} else {
-			cmds = append(cmds, m.applySnapshot(msg.snap)...)
+		if s := m.sessionByID(msg.sessionID); s != nil {
+			s.loading = false
+			s.err = msg.err
+			if msg.err != nil {
+				s.fp = nil // retry on the next poll even if nothing else changes
+			} else {
+				cmds = append(cmds, m.applySnapshotFor(s, msg.snap)...)
+			}
 		}
 
 	case gitMsg:
-		m.git = gitx.Status(msg)
-		m.gitBusy = false
-		if m.gitAgain {
-			m.gitAgain = false
-			cmds = append(cmds, m.refreshGit())
+		if s := m.sessionByID(msg.sessionID); s != nil {
+			s.git = msg.status
+			s.gitBusy = false
+			if s.gitAgain {
+				s.gitAgain = false
+				cmds = append(cmds, m.refreshGitFor(s))
+			}
 		}
 
 	case diffMsg:
-		m.diffs[msg.path] = msg
-		delete(m.diffReq, msg.key)
-		m.mainKey = ""
+		if s := m.sessionByID(msg.sessionID); s != nil {
+			s.diffs[msg.path] = msg
+			delete(s.diffReq, msg.key)
+			s.mainKey = ""
+		}
 
 	case editorDoneMsg:
 		if msg.err != nil {
@@ -259,52 +277,69 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.MouseReleaseMsg:
 		cmds = append(cmds, m.handleRelease(msg))
+
+	default:
+		if m.showSessions && m.addingSession {
+			var cmd tea.Cmd
+			m.sessionInput, cmd = m.sessionInput.Update(msg)
+			cmds = append(cmds, cmd)
+		}
 	}
 
 	cmds = append(cmds, m.syncMain())
 	return m, tea.Batch(cmds...)
 }
 
-// applySnapshot swaps in a freshly loaded snapshot, records activity, and
-// keeps each list's selection pinned to the same item ID.
-func (m *Model) applySnapshot(next *spec.Snapshot) []tea.Cmd {
-	prev := m.snap
-	wasTop := m.cursors[panelActivity] == 0 && m.offsets[panelActivity] == 0
-	prevActRow := m.activityRowIDAt(m.cursors[panelActivity])
+// applySnapshotFor swaps in a freshly loaded snapshot for session s, records
+// activity, updates unread counters for background sessions, and preserves
+// list selection on the active session.
+func (m *Model) applySnapshotFor(s *sessionState, next *spec.Snapshot) []tea.Cmd {
+	isActive := s == m.sessionState
+	prev := s.snap
+	wasTop := s.cursors[panelActivity] == 0 && s.offsets[panelActivity] == 0
+	prevActRow := s.activityRowIDAt(s.cursors[panelActivity])
 
-	m.snap = next
+	s.snap = next
 	m.now = time.Now()
 	if prev == nil {
-		m.seedActiveChanges(next)
+		s.seedActiveChanges(next)
 	}
 	events := spec.Diff(prev, next, m.now)
-	relinked := m.recordActivity(prev, next, events, &prevActRow)
+	relinked := s.recordActivity(prev, next, events, &prevActRow)
 	if len(events) > 0 {
-		m.lastSeen = m.now
+		s.lastSeen = m.now
+		lastEv := events[len(events)-1]
+		s.lastActivityAt = m.now
+		s.lastActivityDetail = lastEv.Detail
+		if !isActive {
+			s.unreadCount += len(events)
+		}
 	}
 	if !wasTop && prevActRow.key != "" {
-		if idx := m.findActivityRow(prevActRow); idx >= 0 {
-			m.cursors[panelActivity] = idx
+		if idx := s.findActivityRow(prevActRow); idx >= 0 {
+			s.cursors[panelActivity] = idx
 		}
 	}
-	for p := range panelID(numLists) {
-		if p == panelActivity {
-			continue
+	if isActive {
+		for p := range panelID(numLists) {
+			if p == panelActivity {
+				continue
+			}
+			if i := m.indexOf(p, m.selected[p]); i >= 0 {
+				m.cursors[p] = i
+			}
 		}
-		if i := m.indexOf(p, m.selected[p]); i >= 0 {
-			m.cursors[p] = i
+		if m.follow && len(events) > 0 {
+			m.followEvent(events[len(events)-1])
+		}
+		m.clampAll()
+		if (relinked || len(events) > 0) && m.focus == panelActivity && !m.follow {
+			if m.cursors[panelActivity] < len(m.activityRows()) {
+				m.activateActivityRow(m.cursors[panelActivity])
+			}
 		}
 	}
-	if m.follow && len(events) > 0 {
-		m.followEvent(events[len(events)-1])
-	}
-	m.clampAll()
-	if (relinked || len(events) > 0) && m.focus == panelActivity && !m.follow {
-		if m.cursors[panelActivity] < len(m.activityRows()) {
-			m.activateActivityRow(m.cursors[panelActivity])
-		}
-	}
-	return []tea.Cmd{m.refreshGit()}
+	return []tea.Cmd{m.refreshGitFor(s)}
 }
 
 // followEvent moves the selection to the item an event refers to.
@@ -418,6 +453,9 @@ func (m *Model) clampAll() {
 }
 
 func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
+	if m.showSessions {
+		return m.handleSessionKey(msg)
+	}
 	if m.showHelp {
 		m.showHelp = false
 		return nil
@@ -428,6 +466,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return tea.Quit
 	case "?":
 		m.showHelp = true
+	case "x":
+		m.openSessionsOverlay()
 	case "tab":
 		m.setFocus((m.focus + 1) % (numLists + 1))
 	case "shift+tab":
@@ -516,7 +556,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.clampAll()
 	case "r":
 		m.loading = true
-		return tea.Batch(m.loadCmd(), m.refreshGit())
+		return tea.Batch(m.loadCmd(m.sessionState), m.refreshGitFor(m.sessionState))
 	case "c":
 		m.activity = nil
 		m.expandedActivity = ""
@@ -689,6 +729,10 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
 	default:
 		return
 	}
+	if m.showSessions {
+		m.handleSessionWheel(delta)
+		return
+	}
 	g := m.geometry()
 	if !m.sel.dragging && g.main.contains(mouse.X, mouse.Y) && mouse.Y == g.main.y+4 {
 		m.fromActivity = false
@@ -728,6 +772,21 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 	if mouse.Button != tea.MouseLeft {
 		return
 	}
+	if mouse.Y == 0 && len(m.sessions) > 1 {
+		_, x0, x1 := m.renderHeaderWithPill()
+		if x1 > x0 && mouse.X >= x0 && mouse.X < x1 {
+			if m.showSessions {
+				m.closeSessionsOverlay()
+			} else {
+				m.openSessionsOverlay()
+			}
+			return
+		}
+	}
+	if m.showSessions {
+		m.handleSessionClick(mouse)
+		return
+	}
 	g := m.geometry()
 	if g.main.contains(mouse.X, mouse.Y) {
 		m.clearSelection()
@@ -762,7 +821,7 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 }
 
 func (m *Model) handleMotion(msg tea.MouseMotionMsg) {
-	if !m.sel.dragging || m.showHelp || len(m.docLines) == 0 {
+	if !m.sel.dragging || m.showHelp || m.showSessions || len(m.docLines) == 0 {
 		return
 	}
 	mouse := msg.Mouse()
@@ -864,6 +923,6 @@ func (m Model) View() tea.View {
 	v := tea.NewView(m.render())
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
-	v.WindowTitle = "lazyopenspec - " + filepath.Base(m.opts.Root)
+	v.WindowTitle = "lazyopenspec - " + filepath.Base(m.root)
 	return v
 }

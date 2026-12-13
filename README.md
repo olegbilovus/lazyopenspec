@@ -10,6 +10,7 @@ changes, task progress, and spec deltas update as files land on disk, with a run
 
 ## Changes in this fork
 
+- **Multi-session directory switcher (`x`)**: Pass multiple paths on the CLI (`lazyopenspec repo-a repo-b`) or add/remove directories on the fly inside the `x` session switcher (`a` to add, `d` to close, `1`–`9`/click/`enter` to switch). Background sessions keep polling and track unread edits (`●` and `+N new` in the switcher and clickable `[active/total · +N new]` header pill) while preserving independent tabs, scroll, and Activity history per repo.
 - **Document text selection & clipboard copy**: Left-click and drag directly inside the main pane viewport (ignoring borders and side panels, with edge/wheel drag scrolling) to select and auto-copy plain text via OSC 52 plus native OS clipboard fallback (`clip`, `pbcopy`, `wl-copy`/`xclip`/`xsel`). Press `y` to re-copy and `esc` to clear the selection; live file edits automatically cancel stale selections.
 - **Activity version history, semantic delta diffs, and GitLab MR-style diff view**:
   - Active (unarchived) change artifacts are seeded into `[4] Activity` at startup as `v1` so they are immediately readable and diffable.
@@ -33,6 +34,7 @@ Or download a binary for macOS, Linux, or Windows from
 ```sh
 lazyopenspec                    # finds openspec/ in the current directory or any parent
 lazyopenspec ~/code/repo        # or point it at a repo
+lazyopenspec ~/code/a ~/code/b  # watch multiple repos; press x to switch
 lazyopenspec --follow           # jump to whatever the agents touch next
 lazyopenspec --portrait always  # stack panels above the main pane: auto (default), always, never
 lazyopenspec --interval 1s      # poll less often (default 400ms)
@@ -87,6 +89,7 @@ just their title if space is very tight. Tab between panels to open each one in 
 | `e` | open the file in `$VISUAL` or `$EDITOR` |
 | `y` | copy selected document text |
 | `c` | clear the activity feed |
+| `x` | open session switcher (multi-directory tracking) |
 | `r` | reload |
 | `?` | help |
 | `q` | quit |
