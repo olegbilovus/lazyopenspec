@@ -111,7 +111,12 @@ func (m Model) renderFooter() string {
 	var hints []string
 	switch m.focus {
 	case panelMain:
-		hints = []string{hint("j/k", "scroll"), hint("[ ]", "tab"), hint("d", "diff"), hint("e", "edit"), hint("esc", "back")}
+		hints = []string{hint("j/k", "scroll"), hint("[ ]", "tab"), hint("d", "diff"), hint("e", "edit")}
+		if m.sel.hasRange() {
+			hints = append(hints, hint("y", "copy"), hint("esc", "clear"))
+		} else {
+			hints = append(hints, hint("esc", "back"))
+		}
 	case panelActivity:
 		hints = []string{hint("j/k", "move"), hint("enter", "jump"), hint("c", "clear"), hint("[ ]", "tab")}
 	default:
@@ -121,7 +126,11 @@ func (m Model) renderFooter() string {
 		}
 	}
 	hints = append(hints, hint("f", "follow"), hint("z", "zoom"), hint("?", "help"), hint("q", "quit"))
-	return ansi.Truncate(" "+strings.Join(hints, "  "), m.width, "…")
+	left := " " + strings.Join(hints, "  ")
+	if m.copyNotice != "" && (m.copyUntil.IsZero() || m.now.Before(m.copyUntil)) {
+		return spread(left, th.addSt.Render(m.copyNotice)+" ", m.width)
+	}
+	return ansi.Truncate(left, m.width, "…")
 }
 
 func (m Model) helpText(w int) string {
@@ -137,6 +146,8 @@ func (m Model) helpText(w int) string {
 		{"[ ]", "previous / next file tab"},
 		{"d", "toggle git diff vs HEAD for the current file"},
 		{"e", "open the current file in $VISUAL / $EDITOR"},
+		{"y", "copy selected text in main pane"},
+		{"drag (main)", "select and auto-copy document text"},
 		{"f", "follow mode: jump to whatever the agents touch next"},
 		{"s", "sort changes by name / most recently edited"},
 		{"z", "zoom main pane"},

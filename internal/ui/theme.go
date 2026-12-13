@@ -15,7 +15,7 @@ type theme struct {
 	fresh, warm, selBg                color.Color
 
 	title, muted, subtle, bold lipgloss.Style
-	sel, selDim                lipgloss.Style
+	sel, selDim, docSel        lipgloss.Style
 	tabActive, tabInactive     lipgloss.Style
 	key, keyDesc               lipgloss.Style
 	addSt, modSt, remSt, renSt lipgloss.Style
@@ -45,6 +45,9 @@ func newTheme(isDark bool) theme {
 	t.bold = lipgloss.NewStyle().Foreground(t.text).Bold(true)
 	t.sel = lipgloss.NewStyle().Background(t.selBg).Foreground(t.text).Bold(true)
 	t.selDim = lipgloss.NewStyle().Background(t.selBg)
+	t.docSel = lipgloss.NewStyle().
+		Background(ld(lipgloss.Color("#B8E6D8"), lipgloss.Color("#2A5B50"))).
+		Foreground(ld(lipgloss.Color("#000000"), lipgloss.Color("#FFFFFF")))
 	t.tabActive = lipgloss.NewStyle().Foreground(t.accent).Bold(true).Underline(true)
 	t.tabInactive = lipgloss.NewStyle().Foreground(t.dim)
 	t.key = lipgloss.NewStyle().Foreground(t.accent).Bold(true)

@@ -225,6 +225,16 @@ func fit(s string, w int) string {
 	return s
 }
 
+func (m Model) mainViewportRect() rect {
+	g := m.geometry()
+	return rect{
+		x: g.main.x + 1,
+		y: g.main.y + 1 + mainChromeRows,
+		w: max(g.main.w-2, 0),
+		h: max(g.main.h-2-mainChromeRows, 0),
+	}
+}
+
 func clamp(v, lo, hi int) int {
 	return max(lo, min(v, hi))
 }

@@ -63,6 +63,7 @@ type (
 		err  error
 	}
 	editorDoneMsg struct{ err error }
+	copyExpireMsg struct{ seq int }
 )
 
 // Model is the root Bubble Tea model.
@@ -95,14 +96,22 @@ type Model struct {
 	now      time.Time
 	lastSeen time.Time // time of the most recent event
 
-	vp       viewport.Model
-	tabs     map[string]string // target key -> selected tab key
-	scroll   map[string]int    // content key -> remembered y offset
-	mainKey  string            // identity of the content currently in vp
-	viewKey  string            // target/tab/mode shown in vp, for scroll memory
-	renderer *mdRenderer
-	diffs    map[string]diffMsg // latest diff per path
-	diffReq  map[string]bool    // diff keys currently being fetched
+	vp            viewport.Model
+	tabs          map[string]string // target key -> selected tab key
+	scroll        map[string]int    // content key -> remembered y offset
+	mainKey       string            // identity of the content currently in vp
+	viewKey       string            // target/tab/mode shown in vp, for scroll memory
+	rawContent    string            // raw tab content last rendered into vp
+	docLines      []string          // unhighlighted rendered lines currently in vp
+	docSelectable bool              // whether vp currently shows selectable doc content
+	sel           selection         // active mouse drag selection in vp
+	copyClipboard func(string) tea.Cmd
+	copyNotice    string
+	copyUntil     time.Time
+	copySeq       int
+	renderer      *mdRenderer
+	diffs         map[string]diffMsg // latest diff per path
+	diffReq       map[string]bool    // diff keys currently being fetched
 }
 
 // New constructs the root model.
@@ -113,17 +122,18 @@ func New(opts Options) Model {
 	vp := viewport.New()
 	vp.MouseWheelEnabled = false // the root model routes wheel events
 	return Model{
-		opts:         opts,
-		theme:        newTheme(true),
-		follow:       opts.Follow,
-		portraitMode: opts.Portrait,
-		vp:           vp,
-		tabs:         map[string]string{},
-		scroll:       map[string]int{},
-		renderer:     newMDRenderer(),
-		diffs:        map[string]diffMsg{},
-		diffReq:      map[string]bool{},
-		now:          time.Now(),
+		opts:          opts,
+		theme:         newTheme(true),
+		follow:        opts.Follow,
+		portraitMode:  opts.Portrait,
+		vp:            vp,
+		tabs:          map[string]string{},
+		scroll:        map[string]int{},
+		copyClipboard: copyToClipboardCmd,
+		renderer:      newMDRenderer(),
+		diffs:         map[string]diffMsg{},
+		diffReq:       map[string]bool{},
+		now:           time.Now(),
 	}
 }
 
@@ -187,6 +197,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case pollMsg:
 		m.now = time.Time(msg)
+		if !m.copyUntil.IsZero() && !m.now.Before(m.copyUntil) {
+			m.copyNotice = ""
+			m.copyUntil = time.Time{}
+		}
 		cmds = append(cmds, m.scanCmd())
 		if m.now.Sub(m.gitAt) >= gitEvery {
 			cmds = append(cmds, m.refreshGit())
@@ -219,6 +233,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.err = msg.err
 		}
 
+	case copyExpireMsg:
+		if msg.seq == m.copySeq {
+			m.copyNotice = ""
+			m.copyUntil = time.Time{}
+		}
+
 	case tea.KeyPressMsg:
 		cmds = append(cmds, m.handleKey(msg))
 
@@ -227,6 +247,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.MouseClickMsg:
 		m.handleClick(msg)
+
+	case tea.MouseMotionMsg:
+		m.handleMotion(msg)
+
+	case tea.MouseReleaseMsg:
+		cmds = append(cmds, m.handleRelease(msg))
 	}
 
 	cmds = append(cmds, m.syncMain())
@@ -402,7 +428,13 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		} else if m.focus < numLists {
 			m.setFocus(panelMain)
 		}
-	case "esc", "h", "left":
+	case "esc":
+		if m.sel.hasRange() || m.sel.dragging {
+			m.clearSelection()
+		} else if m.focus == panelMain {
+			m.setFocus(m.lastList)
+		}
+	case "h", "left":
 		if m.focus == panelMain {
 			m.setFocus(m.lastList)
 		}
@@ -433,9 +465,11 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		m.clampAll()
 	case "z":
+		m.clearSelection()
 		m.zoom = !m.zoom
 		m.clampAll()
 	case "v":
+		m.clearSelection()
 		// Flip the current layout; this pins it until toggled again.
 		if m.portrait() {
 			m.portraitMode = PortraitNever
@@ -452,6 +486,10 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.clampAll()
 	case "e":
 		return m.editCmd()
+	case "y":
+		if m.sel.hasRange() {
+			return m.copySelection()
+		}
 	}
 	return nil
 }
@@ -517,6 +555,9 @@ func (m *Model) jumpTo(e spec.Event) {
 }
 
 func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
+	if m.showHelp {
+		return
+	}
 	mouse := msg.Mouse()
 	delta := 0
 	switch mouse.Button {
@@ -528,11 +569,18 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
 		return
 	}
 	g := m.geometry()
-	if g.main.contains(mouse.X, mouse.Y) {
+	if g.main.contains(mouse.X, mouse.Y) || m.sel.dragging {
 		if delta > 0 {
 			m.vp.ScrollDown(scrollStep)
 		} else {
 			m.vp.ScrollUp(scrollStep)
+		}
+		if m.sel.dragging {
+			pos := m.screenToDocPos(mouse.X, mouse.Y)
+			if pos != m.sel.head {
+				m.sel.head = pos
+				m.refreshViewportSelection()
+			}
 		}
 		return
 	}
@@ -546,15 +594,25 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
 }
 
 func (m *Model) handleClick(msg tea.MouseClickMsg) {
+	if m.showHelp {
+		return
+	}
 	mouse := msg.Mouse()
 	if mouse.Button != tea.MouseLeft {
 		return
 	}
 	g := m.geometry()
 	if g.main.contains(mouse.X, mouse.Y) {
+		m.clearSelection()
 		m.setFocus(panelMain)
+		vp := m.mainViewportRect()
+		if vp.contains(mouse.X, mouse.Y) && m.docSelectable && len(m.docLines) > 0 {
+			pos := m.screenToDocPos(mouse.X, mouse.Y)
+			m.sel = selection{dragging: true, active: true, anchor: pos, head: pos}
+		}
 		return
 	}
+	m.clearSelection()
 	for p := range panelID(numLists) {
 		r := g.panels[p]
 		if !r.contains(mouse.X, mouse.Y) {
@@ -570,6 +628,86 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 		m.setFocus(p)
 		return
 	}
+}
+
+func (m *Model) handleMotion(msg tea.MouseMotionMsg) {
+	if !m.sel.dragging || m.showHelp || len(m.docLines) == 0 {
+		return
+	}
+	mouse := msg.Mouse()
+	if mouse.Button != tea.MouseLeft && mouse.Button != tea.MouseNone {
+		return
+	}
+	vp := m.mainViewportRect()
+	if vp.w <= 0 || vp.h <= 0 {
+		return
+	}
+	if mouse.Y < vp.y {
+		m.vp.ScrollUp(1)
+	} else if mouse.Y >= vp.y+vp.h {
+		m.vp.ScrollDown(1)
+	}
+	pos := m.screenToDocPos(mouse.X, mouse.Y)
+	if pos != m.sel.head {
+		m.sel.head = pos
+		m.refreshViewportSelection()
+	}
+}
+
+func (m *Model) handleRelease(msg tea.MouseReleaseMsg) tea.Cmd {
+	if !m.sel.dragging {
+		return nil
+	}
+	mouse := msg.Mouse()
+	m.sel.dragging = false
+	if !m.showHelp && len(m.docLines) > 0 {
+		m.sel.head = m.screenToDocPos(mouse.X, mouse.Y)
+	}
+	if !m.sel.hasRange() {
+		m.clearSelection()
+		return nil
+	}
+	m.refreshViewportSelection()
+	return m.copySelection()
+}
+
+func (m *Model) copySelection() tea.Cmd {
+	text := extractSelection(m.docLines, m.sel)
+	if text == "" {
+		return nil
+	}
+	m.copySeq++
+	seq := m.copySeq
+	m.copyNotice = copyFeedback(text)
+	m.copyUntil = m.now.Add(copyNoticeTTL)
+	copyFn := m.copyClipboard
+	if copyFn == nil {
+		copyFn = copyToClipboardCmd
+	}
+	expire := tea.Tick(copyNoticeTTL, func(time.Time) tea.Msg { return copyExpireMsg{seq: seq} })
+	return tea.Batch(copyFn(text), expire)
+}
+
+func (m Model) screenToDocPos(x, y int) docPos {
+	vp := m.mainViewportRect()
+	row := clamp(y-vp.y, 0, max(vp.h-1, 0))
+	line := clamp(m.vp.YOffset()+row, 0, max(len(m.docLines)-1, 0))
+	col := clamp(x-vp.x, 0, max(vp.w-1, 0))
+	return docPos{line: line, col: col}
+}
+
+func (m *Model) clearSelection() {
+	hadHighlight := m.sel.hasRange()
+	m.sel = selection{}
+	if hadHighlight && len(m.docLines) > 0 {
+		m.refreshViewportSelection()
+	}
+}
+
+func (m *Model) refreshViewportSelection() {
+	yoff := m.vp.YOffset()
+	m.vp.SetContent(applySelection(m.docLines, m.sel, m.theme.docSel))
+	m.vp.SetYOffset(yoff)
 }
 
 func (m *Model) editCmd() tea.Cmd {

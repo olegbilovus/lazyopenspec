@@ -73,12 +73,13 @@ just their title if space is very tight. Tab between panels to open each one in 
 | `z` | zoom the main pane |
 | `v` | toggle the vertical stack layout |
 | `e` | open the file in `$VISUAL` or `$EDITOR` |
+| `y` | copy selected document text |
 | `c` | clear the activity feed |
 | `r` | reload |
 | `?` | help |
 | `q` | quit |
 
-The mouse wheel scrolls the pane under the pointer, and clicking selects a row.
+The mouse wheel scrolls the pane under the pointer, clicking selects a row, and dragging inside the main pane selects and copies document text (`esc` clears the selection).
 
 ## How it works
 

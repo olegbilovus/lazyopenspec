@@ -153,44 +153,49 @@ func (m *Model) syncMain() tea.Cmd {
 		state = fmt.Sprint(m.snap.Exists)
 	}
 	contentKey := fmt.Sprintf("%s|%d|%s|%dx%d|%t|%s", viewKey, tb.mod.UnixNano(), dirty, w, vpH, m.theme.isDark, state)
-	if contentKey == m.mainKey && m.vp.Width() == w && m.vp.Height() == vpH {
+	if contentKey == m.mainKey && tb.content == m.rawContent && m.vp.Width() == w && m.vp.Height() == vpH {
 		return nil
 	}
 	if m.viewKey != "" {
 		m.scroll[m.viewKey] = m.vp.YOffset()
 	}
-	m.mainKey, m.viewKey = contentKey, viewKey
+	m.mainKey, m.viewKey, m.rawContent = contentKey, viewKey, tb.content
+	m.sel = selection{}
 
 	m.vp.SetWidth(w)
 	m.vp.SetHeight(vpH)
 
+	var content string
+	var selectable bool
 	var cmd tea.Cmd
 	switch {
 	case m.snap != nil && !m.snap.Exists:
-		m.vp.SetContent(m.theme.muted.Render(fmt.Sprintf(
+		content = m.theme.muted.Render(fmt.Sprintf(
 			"\n  No %s/ directory in %s yet.\n  Waiting for one to appear (run `openspec init`).",
-			spec.DirName, m.opts.Root)))
+			spec.DirName, m.opts.Root))
 	case !t.ok:
-		m.vp.SetContent(m.theme.muted.Render("\n  Nothing selected."))
+		content = m.theme.muted.Render("\n  Nothing selected.")
 	case !hasTab:
-		m.vp.SetContent(m.theme.muted.Render("\n  No artifacts yet. Waiting for proposal.md…"))
+		content = m.theme.muted.Render("\n  No artifacts yet. Waiting for proposal.md…")
 	case m.diffMode:
-		var content string
-		content, cmd = m.diffContent(tb, dirty)
-		m.vp.SetContent(content)
+		content, selectable, cmd = m.diffContent(tb, dirty)
 	default:
-		m.vp.SetContent(m.renderer.render(tb.path, tb.mod, tb.content, w, m.theme.glamourStyle()))
+		content = m.renderer.render(tb.path, tb.mod, tb.content, w, m.theme.glamourStyle())
+		selectable = true
 	}
+	m.docSelectable = selectable
+	m.docLines = strings.Split(content, "\n")
+	m.vp.SetContent(content)
 	m.vp.SetYOffset(m.scroll[viewKey])
 	return cmd
 }
 
-func (m *Model) diffContent(tb tab, dirty string) (string, tea.Cmd) {
+func (m *Model) diffContent(tb tab, dirty string) (string, bool, tea.Cmd) {
 	if !m.git.IsRepo {
-		return m.theme.muted.Render("\n  Not a git repository; diff unavailable."), nil
+		return m.theme.muted.Render("\n  Not a git repository; diff unavailable."), false, nil
 	}
 	if dirty == "" {
-		return m.theme.muted.Render("\n  No uncommitted changes to " + m.relPath(tb.path) + "."), nil
+		return m.theme.muted.Render("\n  No uncommitted changes to " + m.relPath(tb.path) + "."), false, nil
 	}
 	key := fmt.Sprintf("%s|%d|%s", tb.path, tb.mod.UnixNano(), dirty)
 	prev, havePrev := m.diffs[tb.path]
@@ -208,11 +213,11 @@ func (m *Model) diffContent(tb tab, dirty string) (string, tea.Cmd) {
 	case !havePrev:
 		// Nothing to show yet. A stale diff for the same file is better than a
 		// placeholder: it keeps the scroll position while the new one loads.
-		return m.theme.muted.Render("\n  Loading diff…"), cmd
+		return m.theme.muted.Render("\n  Loading diff…"), false, cmd
 	case prev.err != nil:
-		return m.theme.remSt.Render("\n  git diff failed: " + prev.err.Error()), cmd
+		return m.theme.remSt.Render("\n  git diff failed: " + prev.err.Error()), false, cmd
 	default:
-		return m.colorDiff(prev.text), cmd
+		return m.colorDiff(prev.text), true, cmd
 	}
 }
 
