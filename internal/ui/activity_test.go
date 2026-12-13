@@ -352,3 +352,100 @@ func TestActivityVersionHistoryAccordionAndDiffs(t *testing.T) {
 		t.Errorf("after clear: entries=%d expanded=%q fromActivity=%v", len(m.activity), m.expandedActivity, m.fromActivity)
 	}
 }
+
+func TestActivityTotalDiffAndBadgeClick(t *testing.T) {
+	m := fixtureModel(t, 120, 40)
+
+	// Edit proposal.md on add-due-dates twice -> v1 (seeded), v2, v3.
+	editArtifact := func(snap *spec.Snapshot, changeID, rel, content string, dt time.Duration) *spec.Snapshot {
+		next := cloneSnapshot(snap)
+		idx := slices.IndexFunc(next.Changes, func(c spec.Change) bool { return c.ID == changeID })
+		for i := range next.Changes[idx].Artifacts {
+			if next.Changes[idx].Artifacts[i].Rel == rel {
+				next.Changes[idx].Artifacts[i].Content = content
+				next.Changes[idx].Artifacts[i].ModTime = next.Changes[idx].Artifacts[i].ModTime.Add(dt)
+			}
+		}
+		return next
+	}
+
+	s1 := editArtifact(m.snap, "add-due-dates", "proposal.md", "# Proposal\n\nMiddle v2 line.\n", time.Second)
+	m = step(t, m, loadedMsg{snap: s1})
+	s2 := editArtifact(s1, "add-due-dates", "proposal.md", "# Proposal\n\nFinal v3 line.\n", 2*time.Second)
+	m = step(t, m, loadedMsg{snap: s2})
+
+	// Outside Activity (on Changes), pressing D is a no-op and doesn't turn on diffMode.
+	m = step(t, m, key("D"))
+	if m.diffMode || m.diffTotal {
+		t.Fatalf("D outside Activity should be no-op, got diffMode=%v diffTotal=%v", m.diffMode, m.diffTotal)
+	}
+
+	// Focus Activity (top entry is proposal.md with 3 versions).
+	m = step(t, m, key("4"))
+	if !m.fromActivity || m.diffMode {
+		t.Fatalf("setup: fromActivity=%v diffMode=%v", m.fromActivity, m.diffMode)
+	}
+
+	// Pressing D while diff is OFF enables diffMode directly in Total mode (v1 -> v3).
+	m = step(t, m, key("D"))
+	if !m.diffMode || !m.diffTotal {
+		t.Fatalf("D from diff OFF: diffMode=%v diffTotal=%v, want true, true", m.diffMode, m.diffTotal)
+	}
+	vpText := ansi.Strip(strings.Join(m.docLines, "\n"))
+	if !strings.Contains(vpText, "[total: v1 → v3]") || !strings.Contains(vpText, "Final v3 line.") {
+		t.Errorf("expected total v1 -> v3 diff, got:\n%s", vpText)
+	}
+	if footer := ansi.Strip(m.renderFooter()); !strings.Contains(footer, "D step") {
+		t.Errorf("expected 'D step' hint in footer, got %q", footer)
+	}
+
+	// Pressing D again flips to Step mode (v2 -> v3).
+	m = step(t, m, key("D"))
+	if !m.diffMode || m.diffTotal {
+		t.Fatalf("second D: diffMode=%v diffTotal=%v, want true, false", m.diffMode, m.diffTotal)
+	}
+	vpText = ansi.Strip(m.vp.View())
+	if !strings.Contains(vpText, "[v2 → v3]") || !strings.Contains(vpText, "Middle v2 line.") {
+		t.Errorf("expected step v2 -> v3 diff, got:\n%s", vpText)
+	}
+	if footer := ansi.Strip(m.renderFooter()); !strings.Contains(footer, "D total") {
+		t.Errorf("expected 'D total' hint in footer, got %q", footer)
+	}
+
+	// Clicking the right-aligned [diff: ...] badge on Row 4 flips Step -> Total without leaving Activity.
+	g := m.geometry()
+	w, _ := m.mainInner()
+	_, hits := m.tabBarLayout(m.target(), w)
+	badgeIdx := slices.IndexFunc(hits, func(h headerHit) bool { return h.toggleDiffTotal })
+	if badgeIdx < 0 {
+		t.Fatalf("missing clickable diff badge hit in %+v", hits)
+	}
+	bh := hits[badgeIdx]
+	m = step(t, m, tea.MouseClickMsg{X: g.main.x + 1 + bh.x0, Y: g.main.y + 4, Button: tea.MouseLeft})
+	if !m.fromActivity || !m.diffTotal {
+		t.Fatalf("clicking diff badge: fromActivity=%v diffTotal=%v, want true, true", m.fromActivity, m.diffTotal)
+	}
+
+	// Multi-version delta spec: v1 -> v2 -> v3 targeting existing main spec data-export.
+	s3 := editArtifact(s2, "add-csv-export-filters", "specs/data-export/spec.md",
+		"## ADDED Requirements\n\n### Requirement: Streaming export v2\nExports SHALL stream.\n", 3*time.Second)
+	m = step(t, m, loadedMsg{snap: s3})
+	s4 := editArtifact(s3, "add-csv-export-filters", "specs/data-export/spec.md",
+		"## ADDED Requirements\n\n### Requirement: Streaming export v3\nExports SHALL stream fast.\n", 4*time.Second)
+	m = step(t, m, loadedMsg{snap: s4})
+
+	// Focus Activity top entry (delta spec with v1, v2, v3). Total mode is still sticky!
+	m = step(t, m, key("4"))
+	m = step(t, m, key("g"))
+	vpText = ansi.Strip(m.vp.View())
+	if !strings.Contains(vpText, "[vs specs/data-export/spec.md]") || !strings.Contains(vpText, "Streaming export v3") || !strings.Contains(vpText, "-0") {
+		t.Errorf("expected Total diff on v3 delta spec to project onto main spec with -0 deletions, got:\n%s", vpText)
+	}
+
+	// Press D to flip to Step mode on v3 delta spec -> diffs v2 -> v3!
+	m = step(t, m, key("D"))
+	vpText = ansi.Strip(m.vp.View())
+	if !strings.Contains(vpText, "[v2 → v3]") || !strings.Contains(vpText, "Streaming export v2") || !strings.Contains(vpText, "Streaming export v3") {
+		t.Errorf("expected Step diff v2 -> v3 on v3 delta spec, got:\n%s", vpText)
+	}
+}

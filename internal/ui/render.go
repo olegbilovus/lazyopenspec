@@ -111,14 +111,28 @@ func (m Model) renderFooter() string {
 	var hints []string
 	switch m.focus {
 	case panelMain:
-		hints = []string{hint("j/k", "scroll"), hint("[ ]", "tab"), hint("d", "diff"), hint("e", "edit")}
+		hints = []string{hint("j/k", "scroll"), hint("[ ]", "tab"), hint("d", "diff")}
+		if m.fromActivity && m.diffMode {
+			if m.diffTotal {
+				hints = append(hints, hint("D", "step"))
+			} else {
+				hints = append(hints, hint("D", "total"))
+			}
+		}
+		hints = append(hints, hint("e", "edit"))
 		if m.sel.hasRange() {
 			hints = append(hints, hint("y", "copy"), hint("esc", "clear"))
 		} else {
 			hints = append(hints, hint("esc", "back"))
 		}
 	case panelActivity:
-		hints = []string{hint("j/k", "move"), hint("d", "diff"), hint("enter", "jump"), hint("c", "clear")}
+		hints = []string{hint("j/k", "move"), hint("d", "diff")}
+		if m.diffMode && m.diffTotal {
+			hints = append(hints, hint("D", "step"))
+		} else {
+			hints = append(hints, hint("D", "total"))
+		}
+		hints = append(hints, hint("enter", "jump"), hint("c", "clear"))
 	default:
 		hints = []string{hint("j/k", "move"), hint("enter", "read"), hint("[ ]", "tab"), hint("d", "diff"), hint("e", "edit")}
 		if m.focus == panelChanges {
@@ -145,6 +159,7 @@ func (m Model) helpText(w int) string {
 		{"J K / ctrl+d ctrl+u", "scroll main pane by half a page"},
 		{"[ ]", "previous / next file tab"},
 		{"d", "toggle diff (git diff on Specs/Changes; version diff on Activity)"},
+		{"D", "toggle step / total diff base in Activity"},
 		{"e", "open the current file in $VISUAL / $EDITOR"},
 		{"y", "copy selected text in main pane"},
 		{"drag (main)", "select and auto-copy document text"},

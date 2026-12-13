@@ -14,7 +14,7 @@ changes, task progress, and spec deltas update as files land on disk, with a run
 - **Activity version history, semantic delta diffs, and GitLab MR-style diff view**:
   - Active (unarchived) change artifacts are seeded into `[4] Activity` at startup as `v1` so they are immediately readable and diffable.
   - File edits in Activity are grouped per file with in-memory version history (`v1..vN`) that expands underneath when clicked or selected.
-  - Pressing `d` renders a GitLab MR-style diff (file header with `+N -M` stats, dual old/new line numbers, tinted red/green row backgrounds, and inline word-level highlights) — showing `git diff HEAD` on Specs/Changes/Archive, and in-memory version diffs (`v(K-1) → vK`) on Activity. For `v1` of a change's delta spec (`specs/<cap>/spec.md`) targeting an existing main spec, the delta is semantically projected onto `openspec/specs/<cap>/spec.md` so untouched requirements are never shown as deleted.
+  - Pressing `d` renders a GitLab MR-style diff (file header with `+N -M` stats, dual old/new line numbers, tinted red/green row backgrounds, and inline word-level highlights) — showing `git diff HEAD` on Specs/Changes/Archive, and in-memory version diffs (`v(K-1) → vK`) on Activity. Press `D` (or click the `[diff: ...]` badge) in Activity to toggle between **Step** (`v(K-1) → vK`) and **Total** (`v1 → vK` for regular files, or projecting `vK` onto `openspec/specs/<cap>/spec.md` for delta specs so untouched requirements are never shown as deleted).
 - **Clickable main pane header tabs, status chips, and pending deltas**: Left-click any visible file/delta tab or `‹`/`›` overflow arrow on the tab bar, scroll the mouse wheel over the tab bar to cycle tabs, or click status chips (`✓ proposal`, `✓ design`, `✓ specs`, `✓ tasks`) and `Δ pending:` change names on main specs.
 - **Archived activity link updates**: Archiving a change automatically re-links its earlier Activity entries to `Archive` (opening the exact artifact tab, with fallback to `Specs` for missing delta specs).
 - **OpenSpec specs & branch CI**: Initialized OpenSpec baseline capability specs in this repository and updated GitHub Actions CI to run on every branch push.
@@ -79,6 +79,7 @@ just their title if space is very tight. Tab between panels to open each one in 
 | `J` `K`, `ctrl+d` `ctrl+u` | scroll the main pane from anywhere |
 | `[` `]` | previous / next file tab |
 | `d` | toggle diff (`git diff HEAD` on Specs/Changes; version diff on Activity) |
+| `D` | toggle step / total diff base in Activity |
 | `f` | follow mode |
 | `s` | sort changes by name or by most recent edit |
 | `z` | zoom the main pane |

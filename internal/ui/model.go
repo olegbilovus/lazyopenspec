@@ -81,6 +81,7 @@ type Model struct {
 	sortRecent    bool
 	follow        bool
 	diffMode      bool
+	diffTotal     bool
 	zoom          bool
 	showHelp      bool
 	portraitMode  PortraitMode
@@ -483,6 +484,15 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.cycleTab(-1)
 	case "d":
 		m.diffMode = !m.diffMode
+	case "D":
+		if _, _, ok := m.currentActivityVersion(); ok {
+			if !m.diffMode {
+				m.diffMode = true
+				m.diffTotal = true
+			} else {
+				m.diffTotal = !m.diffTotal
+			}
+		}
 	case "f", "F":
 		m.follow = !m.follow
 	case "s":

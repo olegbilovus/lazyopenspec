@@ -200,7 +200,7 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 	ver := entry.versions[verIdx]
 	oldText, newText, badge, baseStamp := m.activityDiffTexts(entry, verIdx)
 
-	viewKey := fmt.Sprintf("act:%s|v%d|%t", entry.key, ver.num, m.diffMode)
+	viewKey := fmt.Sprintf("act:%s|v%d|%t|%t", entry.key, ver.num, m.diffMode, m.diffTotal)
 	contentKey := fmt.Sprintf("%s|%d|%d|%s|%dx%d|%t", viewKey, ver.time.UnixNano(), len(ver.content), baseStamp, w, vpH, m.theme.isDark)
 	if contentKey == m.mainKey && ver.content == m.rawContent && m.vp.Width() == w && m.vp.Height() == vpH {
 		return nil
@@ -241,21 +241,46 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 }
 
 // activityDiffTexts returns the old/new texts, badge label, and cache stamp
-// for diffing version verIdx of an Activity file entry. For v1 of a delta spec
-// targeting an existing main spec, the delta operations are projected onto the
-// main spec in memory so untouched requirements are not shown as deleted.
+// for diffing version verIdx of an Activity file entry. In Step mode
+// (diffTotal=false), vK (K>1) diffs v(K-1) -> vK and v1 projects delta specs
+// onto existing main specs. In Total mode (diffTotal=true), delta specs always
+// project vK onto the existing main spec, while regular files diff versions[0]
+// (oldest retained, normally v1) -> vK.
 func (m Model) activityDiffTexts(entry activityEntry, verIdx int) (oldText, newText, badge, stamp string) {
 	ver := entry.versions[verIdx]
+	trySpecProjection := func() (string, string, string, string, bool) {
+		if capID, isDelta := deltaCapability(entry.event.Rel); isDelta && m.snap != nil {
+			if sp, found := m.snap.FindSpec(capID); found {
+				if projected, ok := spec.ApplyDelta(sp.Content, ver.content); ok {
+					return sp.Content, projected,
+						fmt.Sprintf("vs specs/%s/spec.md", capID),
+						fmt.Sprintf("spec:%s:%d:%d", capID, sp.ModTime.UnixNano(), len(sp.Content)),
+						true
+				}
+			}
+		}
+		return "", "", "", "", false
+	}
+
+	if m.diffTotal {
+		if oldT, newT, b, st, ok := trySpecProjection(); ok {
+			return oldT, newT, b, st
+		}
+		if verIdx > 0 {
+			base := entry.versions[0]
+			return base.content, ver.content,
+				fmt.Sprintf("total: v%d → v%d", base.num, ver.num),
+				fmt.Sprintf("total:v%d:%d", base.num, len(base.content))
+		}
+		return "", ver.content, fmt.Sprintf("initial v%d", ver.num), "empty"
+	}
+
 	if verIdx > 0 {
 		prev := entry.versions[verIdx-1]
 		return prev.content, ver.content, fmt.Sprintf("v%d → v%d", prev.num, ver.num), fmt.Sprintf("v%d:%d", prev.num, len(prev.content))
 	}
-	if capID, isDelta := deltaCapability(entry.event.Rel); isDelta && m.snap != nil {
-		if sp, found := m.snap.FindSpec(capID); found {
-			if projected, ok := spec.ApplyDelta(sp.Content, ver.content); ok {
-				return sp.Content, projected, fmt.Sprintf("vs specs/%s/spec.md", capID), fmt.Sprintf("spec:%s:%d:%d", capID, sp.ModTime.UnixNano(), len(sp.Content))
-			}
-		}
+	if oldT, newT, b, st, ok := trySpecProjection(); ok {
+		return oldT, newT, b, st
 	}
 	return "", ver.content, fmt.Sprintf("initial v%d", ver.num), "empty"
 }
@@ -361,10 +386,11 @@ func (m Model) renderMain(r rect) string {
 // headerHit is one clickable display-column region [x0, x1) on row 3 or row 4
 // of the main pane header, relative to g.main.x + 1.
 type headerHit struct {
-	x0, x1    int
-	tabKey    string // direct tab key to select
-	delta     int    // -1 / +1 for overflow arrows ‹ / ›
-	cycleSpec bool   // true for '✓ specs' chip: open first or cycle next delta tab
+	x0, x1          int
+	tabKey          string // direct tab key to select
+	delta           int    // -1 / +1 for overflow arrows ‹ / ›
+	cycleSpec       bool   // true for '✓ specs' chip: open first or cycle next delta tab
+	toggleDiffTotal bool   // true for right-aligned '[diff: ...]' badge in Activity diff mode
 }
 
 func (m Model) changeHeaderRow3(c spec.Change, w int) (string, []headerHit) {
@@ -518,11 +544,13 @@ func (m Model) tabBarLayout(t target, w int) (string, []headerHit) {
 		parts = append(parts, part)
 	}
 	right := ""
+	clickableDiffBadge := false
 	if entry, verIdx, ok := m.currentActivityVersion(); ok {
 		ver := entry.versions[verIdx]
 		if m.diffMode {
 			_, _, badge, _ := m.activityDiffTexts(entry, verIdx)
 			right = th.modSt.Render("[diff: "+badge+"]") + " "
+			clickableDiffBadge = true
 		} else {
 			label := fmt.Sprintf("[v%d of %d]", ver.num, len(entry.versions))
 			if verIdx == len(entry.versions)-1 {
@@ -533,7 +561,8 @@ func (m Model) tabBarLayout(t target, w int) (string, []headerHit) {
 	} else if m.diffMode {
 		right = th.modSt.Render("[diff vs HEAD]") + " "
 	}
-	maxW := max(w-lipgloss.Width(right)-1, 0)
+	rightW := lipgloss.Width(right)
+	maxW := max(w-rightW-1, 0)
 	left, lo, hi := m.tabWindowRange(parts, active, maxW)
 
 	var hits []headerHit
@@ -559,6 +588,13 @@ func (m Model) tabBarLayout(t target, w int) (string, []headerHit) {
 		}
 		if hi < len(parts) && col < maxW {
 			hits = append(hits, headerHit{x0: col, x1: min(col+2, maxW), delta: 1})
+		}
+	}
+	if clickableDiffBadge && rightW > 1 {
+		x0 := max(w-rightW, 0)
+		x1 := max(w-1, x0)
+		if x1 > x0 {
+			hits = append(hits, headerHit{x0: x0, x1: x1, toggleDiffTotal: true})
 		}
 	}
 	return spread(left, right, w), hits
@@ -659,6 +695,10 @@ func (m *Model) clickMainHeader(headerRow, relX int) bool {
 	for _, h := range hits {
 		if relX < h.x0 || relX >= h.x1 {
 			continue
+		}
+		if h.toggleDiffTotal {
+			m.diffTotal = !m.diffTotal
+			return true
 		}
 		m.fromActivity = false
 		m.activeActivity = activityRowID{}
