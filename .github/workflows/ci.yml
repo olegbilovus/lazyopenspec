@@ -3,7 +3,21 @@ name: CI
 on:
   push:
     branches: ['**']
+    paths:
+      - '**.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'testdata/**'
+      - 'Makefile'
+      - '.github/workflows/ci.yml'
   pull_request:
+    paths:
+      - '**.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'testdata/**'
+      - 'Makefile'
+      - '.github/workflows/ci.yml'
   workflow_dispatch:
 
 permissions:
