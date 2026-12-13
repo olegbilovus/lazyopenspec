@@ -8,6 +8,8 @@ on:
       - 'go.mod'
       - 'go.sum'
       - 'testdata/**'
+      - 'Dockerfile'
+      - '.dockerignore'
       - '.github/workflows/ci.yml'
   pull_request:
     paths:
@@ -15,6 +17,8 @@ on:
       - 'go.mod'
       - 'go.sum'
       - 'testdata/**'
+      - 'Dockerfile'
+      - '.dockerignore'
       - '.github/workflows/ci.yml'
   workflow_dispatch:
 
@@ -73,3 +77,50 @@ jobs:
             echo "building $target"
             GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go build -trimpath -o /dev/null .
           done
+
+  security:
+    name: Security scan and SBOM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Scan reachable Go vulnerabilities
+        run: go tool govulncheck ./...
+
+      - name: Build image for security analysis
+        run: |
+          set -euo pipefail
+          build_date="$(date --utc +'%Y-%m-%dT%H:%M:%SZ')"
+          echo "Building security-scan image at ${build_date}"
+          docker build --build-arg "BUILD_DATE=${build_date}" --tag lazyopenspec:security-scan .
+
+      - name: Scan image vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          image-ref: lazyopenspec:security-scan
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          scanners: vuln
+          severity: HIGH,CRITICAL
+
+      - name: Generate image SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: lazyopenspec:security-scan
+          format: spdx-json
+          artifact-name: lazyopenspec-sbom.spdx.json
+          output-file: lazyopenspec-sbom.spdx.json
+          syft-version: v1.57.2
+          upload-artifact-retention: 14
+          upload-release-assets: false

@@ -66,5 +66,5 @@ This document tracks all user-facing features, bug fixes, and infrastructure imp
   - Cross-compiles static `CGO_ENABLED=0` binaries for `linux`, `darwin`, and `windows` (`amd64` + `arm64`) with `checksums.txt`, builds multi-arch GHCR images (`linux/amd64`, `linux/arm64`), and signs both binaries and container images with SLSA build-provenance attestations (`actions/attest-build-provenance`).
 - **Streamlined build & CI setup:**
   - Removed `Makefile` in favor of direct `go` commands across workflows and docs.
-  - Updated GitHub Actions CI (`.github/workflows/ci.yml`) to run on every branch push and pull request with path filters (`**.go`, `go.mod`, `go.sum`, `testdata/**`, `.github/workflows/ci.yml`).
+  - Updated GitHub Actions CI (`.github/workflows/ci.yml`) to run on every branch push and pull request with path filters (`**.go`, `go.mod`, `go.sum`, `testdata/**`, `Dockerfile`, `.dockerignore`, `.github/workflows/ci.yml`), including a parallel `security` job running `go tool govulncheck ./...`, Trivy container image vulnerability scanning (`HIGH`/`CRITICAL`), and SPDX SBOM generation (`anchore/sbom-action`, also attached to GitHub Releases).
   - Initialized OpenSpec baseline capability specs under `openspec/specs/` and configured Renovate (`renovate.json`) with `gomodTidy`, SHA-pinned GitHub Actions, and grouped non-major updates.

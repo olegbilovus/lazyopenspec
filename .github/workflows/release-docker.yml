@@ -20,7 +20,7 @@ on:
         default: true
 
 permissions:
-  contents: read
+  contents: write       # gh release upload for image SBOM
   packages: write       # push image & attestation to ghcr.io
   id-token: write       # OIDC token for SLSA signing
   attestations: write   # actions/attest-build-provenance
@@ -95,3 +95,29 @@ jobs:
         if: steps.attest.outcome != 'success'
         run: |
           echo "::warning::SLSA image attestation was skipped or failed (likely a private user-owned repo). Make the repo public or move it to an org to enable signed provenance."
+
+      - name: Generate image SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.image.outputs.name }}@${{ steps.push.outputs.digest }}
+          format: spdx-json
+          artifact-name: lazyopenspec-image-sbom.spdx.json
+          output-file: lazyopenspec-image-sbom.spdx.json
+          syft-version: v1.57.2
+          upload-artifact-retention: 14
+          upload-release-assets: false
+
+      - name: Generate SLSA build provenance for image SBOM
+        id: attest_sbom
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        continue-on-error: true
+        with:
+          subject-path: lazyopenspec-image-sbom.spdx.json
+
+      - name: Upload image SBOM to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" lazyopenspec-image-sbom.spdx.json --clobber

@@ -173,6 +173,7 @@ lazyopenspec /tmp/lazyopenspec-demo --follow  # in another pane
 gofmt -l .                                              # check formatting
 go vet ./...                                            # static analysis
 go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...  # lint
+go tool govulncheck ./...                               # reachable Go vulnerability scan
 go test -race ./...                                     # unit tests
 go build -trimpath -o bin/lazyopenspec .                # build binary
 scripts/record-demo.sh                                  # re-record docs/media/demo.gif (or .\scripts\record-demo.ps1 on Windows)
