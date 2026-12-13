@@ -18,7 +18,7 @@ changes, task progress, and spec deltas update as files land on disk, with a run
   - Pressing `d` renders a GitLab MR-style diff (file header with `+N -M` stats, dual old/new line numbers, tinted red/green row backgrounds, and inline word-level highlights) — showing `git diff HEAD` on Specs/Changes/Archive, and in-memory version diffs (`v(K-1) → vK`) on Activity. Press `D` (or click the `[diff: ...]` badge) in Activity to toggle between **Step** (`v(K-1) → vK`) and **Total** (`v1 → vK` for regular files, or projecting `vK` onto `openspec/specs/<cap>/spec.md` for delta specs so untouched requirements are never shown as deleted).
 - **Clickable main pane header tabs, status chips, and pending deltas**: Left-click any visible file/delta tab or `‹`/`›` overflow arrow on the tab bar, scroll the mouse wheel over the tab bar to cycle tabs, or click status chips (`✓ proposal`, `✓ design`, `✓ specs`, `✓ tasks`) and `Δ pending:` change names on main specs.
 - **Archived activity link updates**: Archiving a change automatically re-links its earlier Activity entries to `Archive` (opening the exact artifact tab, with fallback to `Specs` for missing delta specs).
-- **OpenSpec specs & branch CI**: Initialized OpenSpec baseline capability specs in this repository and updated GitHub Actions CI to run on every branch push.
+- **OpenSpec specs, branch CI, and SLSA release builds**: Initialized OpenSpec baseline capability specs in this repository, updated GitHub Actions CI to run on every branch push, and added a manual `workflow_dispatch` release pipeline that cross-compiles static binaries with SLSA build-provenance attestations.
 
 ## Install
 
@@ -27,7 +27,11 @@ go install github.com/olegbilovus/lazyopenspec@latest   # needs Go 1.27+
 ```
 
 Or download a binary for macOS, Linux, or Windows from
-[Releases](https://github.com/olegbilovus/lazyopenspec/releases).
+[Releases](https://github.com/olegbilovus/lazyopenspec/releases) and verify its SLSA provenance:
+
+```sh
+gh attestation verify lazyopenspec-<os>-<arch> --repo olegbilovus/lazyopenspec
+```
 
 ## Run
 

@@ -1,37 +1,218 @@
-name: Release
+# Cross-compiles static Go binaries for every selected platform, generates SLSA
+# build-provenance attestations for each artifact, and uploads them to a GitHub
+# release.
+#
+# Triggers:
+#   - workflow_dispatch — run manually from the Actions tab. Optional `tag`
+#     input picks a specific release; if omitted, the latest release is used.
+#   - release: published — currently disabled (commented out below) to keep
+#     releases manual-only. Uncomment to auto-build on every published release.
+#
+# SLSA attestations are skipped automatically on user-owned private repos
+# (GitHub limitation). Make the repo public or move it to an organization
+# to enable signed provenance.
+#
+# Verify a downloaded binary locally with:
+#   gh attestation verify <file> --repo olegbilovus/lazyopenspec
+
+name: Release Build
 
 on:
-  push:
-    tags:
-      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to upload artifacts to (defaults to the latest release)"
+        required: false
+        type: string
+      run_checks:
+        description: "Run make check (format, vet, staticcheck, race tests) before building"
+        type: boolean
+        default: true
+      build_linux_amd64:
+        description: "Build binary for Linux amd64 (x64)"
+        type: boolean
+        default: true
+      build_linux_arm64:
+        description: "Build binary for Linux arm64"
+        type: boolean
+        default: true
+      build_darwin_arm64:
+        description: "Build binary for macOS arm64 (Apple Silicon)"
+        type: boolean
+        default: true
+      build_darwin_amd64:
+        description: "Build binary for macOS amd64 (Intel)"
+        type: boolean
+        default: true
+      build_windows_amd64:
+        description: "Build binary for Windows amd64 (x64)"
+        type: boolean
+        default: true
+      build_windows_arm64:
+        description: "Build binary for Windows arm64"
+        type: boolean
+        default: true
+  # release:
+  #   types: [published]
 
 permissions:
   contents: read
 
 jobs:
-  release:
-    name: Test and publish
+  resolve:
+    name: Resolve target release
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: write
+    timeout-minutes: 2
+    outputs:
+      tag: ${{ steps.pick.outputs.tag }}
+      targets: ${{ steps.targets.outputs.targets }}
+      all_targets: ${{ steps.targets.outputs.all_targets }}
+      run_checks: ${{ steps.targets.outputs.run_checks }}
     steps:
-      - name: Check out exact tag
+      - name: Pick release tag
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "release" ]; then
+            TAG="$RELEASE_TAG"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG=$(gh release view --json tagName -q .tagName)
+          fi
+          if [ -z "$TAG" ]; then
+            echo "::error::Could not resolve a release tag. Create a GitHub Release first or specify the tag input."
+            exit 1
+          fi
+          # Confirm the target release exists before building.
+          gh release view "$TAG" --json tagName -q .tagName >/dev/null
+          echo "Resolved release tag: $TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Build target list
+        id: targets
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_RUN_CHECKS: ${{ inputs.run_checks }}
+          L_AMD64: ${{ inputs.build_linux_amd64 }}
+          L_ARM64: ${{ inputs.build_linux_arm64 }}
+          D_ARM64: ${{ inputs.build_darwin_arm64 }}
+          D_AMD64: ${{ inputs.build_darwin_amd64 }}
+          W_AMD64: ${{ inputs.build_windows_amd64 }}
+          W_ARM64: ${{ inputs.build_windows_arm64 }}
+        run: |
+          set -euo pipefail
+          # On release: published (no inputs), run checks and build all targets.
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            INPUT_RUN_CHECKS=true
+            L_AMD64=true; L_ARM64=true
+            D_ARM64=true; D_AMD64=true
+            W_AMD64=true; W_ARM64=true
+          fi
+
+          TARGETS=()
+          [ "$L_AMD64" = "true" ] && TARGETS+=("linux/amd64")
+          [ "$L_ARM64" = "true" ] && TARGETS+=("linux/arm64")
+          [ "$D_ARM64" = "true" ] && TARGETS+=("darwin/arm64")
+          [ "$D_AMD64" = "true" ] && TARGETS+=("darwin/amd64")
+          [ "$W_AMD64" = "true" ] && TARGETS+=("windows/amd64")
+          [ "$W_ARM64" = "true" ] && TARGETS+=("windows/arm64")
+
+          if [ ${#TARGETS[@]} -eq 0 ]; then
+            echo "::error::No target platforms selected. Enable at least one build_* checkbox."
+            exit 1
+          fi
+
+          ALL_TARGETS=false
+          if [ ${#TARGETS[@]} -eq 6 ]; then
+            ALL_TARGETS=true
+          fi
+
+          TARGET_LIST="${TARGETS[*]}"
+          echo "Selected targets: $TARGET_LIST (all=$ALL_TARGETS)"
+          echo "Run checks: $INPUT_RUN_CHECKS"
+          echo "targets=$TARGET_LIST" >> "$GITHUB_OUTPUT"
+          echo "all_targets=$ALL_TARGETS" >> "$GITHUB_OUTPUT"
+          echo "run_checks=$INPUT_RUN_CHECKS" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build, attest, and upload binaries
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write       # gh release upload
+      id-token: write       # OIDC token for SLSA signing
+      attestations: write   # actions/attest-build-provenance
+    concurrency:
+      group: release-build-${{ needs.resolve.outputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          ref: refs/tags/${{ needs.resolve.outputs.tag }}
+
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           cache: true
+
       - name: Check
+        if: needs.resolve.outputs.run_checks == 'true'
         run: make check
-      - name: Build and publish with GoReleaser
-        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
-        with:
-          distribution: goreleaser
-          version: v2.18.3
-          args: release --clean
+
+      - name: Cross-compile binaries
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          TARGETS: ${{ needs.resolve.outputs.targets }}
+          ALL_TARGETS: ${{ needs.resolve.outputs.all_targets }}
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist
+          for target in $TARGETS; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            EXT=""
+            if [ "$GOOS" = "windows" ]; then
+              EXT=".exe"
+            fi
+            OUT="dist/lazyopenspec-${GOOS}-${GOARCH}${EXT}"
+            echo "Building $OUT (version=$TAG)"
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
+              go build -trimpath -ldflags "-s -w -X main.version=${TAG}" -o "$OUT" .
+          done
+          if [ "$ALL_TARGETS" = "true" ]; then
+            (cd dist && sha256sum lazyopenspec-* > checksums.txt)
+          else
+            echo "Skipping checksums.txt for partial platform rebuild so an existing full checksums.txt is preserved."
+          fi
+          ls -lh dist/
+
+      - name: Generate SLSA build provenance
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        continue-on-error: true  # private user-owned repos cannot persist attestations
+        with:
+          subject-path: dist/*
+
+      - name: Note attestation status
+        if: steps.attest.outcome != 'success'
+        run: |
+          echo "::warning::SLSA attestation was skipped or failed (likely a private user-owned repo). Make the repo public or move it to an org to enable signed provenance."
+
+      - name: Upload artifacts to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" dist/* --clobber
