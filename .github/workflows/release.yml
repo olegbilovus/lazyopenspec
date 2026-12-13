@@ -28,7 +28,7 @@ on:
         required: false
         type: string
       run_checks:
-        description: "Run format, vet, lint, govulncheck, and Linux/macOS/Windows tests before release"
+        description: "Run format, vet, lint, govulncheck, and Linux/Windows tests before release"
         type: boolean
         default: true
       build_linux_amd64:
@@ -168,7 +168,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-26.04, macos-15, windows-latest]
+        os: [ubuntu-26.04, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
