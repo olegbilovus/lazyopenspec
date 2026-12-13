@@ -220,15 +220,29 @@ func TestSessionSwitcherHeaderPillAndRowClicks(t *testing.T) {
 		t.Fatal("clicking header pill while open did not close session switcher")
 	}
 
-	// Open again and click session row 1 (index 1 -> Y = body.y + 2 + 1).
+	// Open again and click session row 1 inside centered modal (Y = r.y + 2 + 1).
 	m = step(t, m, tea.MouseClickMsg{X: x0 + 1, Y: 0, Button: tea.MouseLeft})
-	g := m.geometry()
-	m = step(t, m, tea.MouseClickMsg{X: g.body.x + 5, Y: g.body.y + 3, Button: tea.MouseLeft})
+	view := ansi.Strip(m.View().Content)
+	if !strings.Contains(view, "[1] Changes") {
+		t.Fatalf("expected underlying panels to remain visible around centered session modal:\n%s", view)
+	}
+	r := m.sessionModalRect()
+	m = step(t, m, tea.MouseClickMsg{X: r.x + 5, Y: r.y + 3, Button: tea.MouseLeft})
 	if m.showSessions {
 		t.Fatal("clicking a session row did not close switcher")
 	}
 	if m.active != 1 {
 		t.Fatalf("clicking row 1 set active = %d, want 1", m.active)
+	}
+
+	// Open again and click outside the centered modal -> closes without switching.
+	m = step(t, m, key("x"))
+	m = step(t, m, tea.MouseClickMsg{X: 1, Y: 2, Button: tea.MouseLeft})
+	if m.showSessions {
+		t.Fatal("clicking outside session modal did not close it")
+	}
+	if m.active != 1 {
+		t.Fatalf("outside click should not change active session, got %d", m.active)
 	}
 }
 

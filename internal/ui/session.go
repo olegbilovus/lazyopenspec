@@ -138,6 +138,7 @@ func (m *Model) openSessionsOverlay() {
 	if m.showThemes {
 		m.closeThemesOverlay(true)
 	}
+	m.showHelp = false
 	m.showSessions = true
 	m.addingSession = false
 	m.sessionInputErr = ""
@@ -244,9 +245,30 @@ func (m *Model) addSessionPath(raw string) (tea.Cmd, error) {
 	return tea.Batch(m.scanCmd(s), m.refreshGitFor(s)), nil
 }
 
-func (m Model) sessionListHeight() int {
+func (m Model) sessionModalRect() rect {
 	g := m.geometry()
-	h := max(g.body.h-2, 0)
+	mw := min(104, g.body.w)
+	if g.body.w > 8 {
+		mw = min(104, g.body.w-4)
+	}
+	extra := 5 // top border + leading blank + trailing blank + hint + bottom border
+	if m.addingSession {
+		extra = 6 // + add input line
+	}
+	desired := max(len(m.sessions)+extra, 8)
+	maxH := g.body.h
+	if g.body.h > 4 {
+		maxH = g.body.h - 2
+	}
+	mh := min(desired, maxH)
+	mx := g.body.x + max((g.body.w-mw)/2, 0)
+	my := g.body.y + max((g.body.h-mh)/2, 0)
+	return rect{x: mx, y: my, w: mw, h: mh}
+}
+
+func (m Model) sessionListHeight() int {
+	r := m.sessionModalRect()
+	h := max(r.h-2, 0)
 	reserved := 3 // leading blank + trailing blank + footer hint
 	if m.addingSession {
 		reserved = 4 // leading blank + blank + add input + status/hint
@@ -336,14 +358,15 @@ func (m *Model) handleSessionKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) handleSessionClick(mouse tea.Mouse) {
+	r := m.sessionModalRect()
+	if !r.contains(mouse.X, mouse.Y) {
+		m.closeSessionsOverlay()
+		return
+	}
 	if m.addingSession {
 		return
 	}
-	g := m.geometry()
-	if !g.body.contains(mouse.X, mouse.Y) {
-		return
-	}
-	row := mouse.Y - (g.body.y + 2) // top border + leading blank row
+	row := mouse.Y - (r.y + 2) // top border + leading blank row
 	if row < 0 || row >= m.sessionListHeight() {
 		return
 	}

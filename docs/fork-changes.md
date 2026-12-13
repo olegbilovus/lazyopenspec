@@ -19,8 +19,8 @@ This document tracks all user-facing features, bug fixes, and infrastructure imp
 - **Multiple CLI targets:** Pass multiple repository paths on the command line (`lazyopenspec repo-a repo-b --follow`) in any order relative to flags. Paths resolving to the same OpenSpec root are automatically deduplicated while preserving argument order.
 - **Per-session isolated state:** Each open directory maintains its own snapshot, git status, Activity version history (`v1..vN`), selected tabs, list cursors, and viewport scroll offsets in memory.
 - **Background polling & unread tracking:** Background sessions continue stat-based polling on the shared poll tick. Live edits in background sessions record Activity versions and increment an unread counter without disturbing the active view or triggering Follow mode on the active session. Switching into a session resets its unread count to `0` and updates the terminal window title.
-- **Session Switcher overlay (`x`) & clickable header pill:**
-  - Press `x` (or click the `[active/total]` / `[active/total · +N new]` pill in the top header when 2+ sessions are open) to open the switcher.
+- **Session Switcher modal (`x`) & clickable header pill:**
+  - Press `x` (or click the `[active/total]` / `[active/total · +N new]` pill in the top header when 2+ sessions are open) to open the centered floating switcher over the live UI (click outside, `esc`, or `x` to close).
   - Displays active (`*`) and unread (`●`) indicators, repo name and path, active change count, `+N new` unread count, and last activity summary/timestamp.
   - Navigate via `j`/`k`/arrows + `enter`, quick-jump with `1`–`9`, or switch with mouse click/wheel.
   - Add directories at runtime with `a` (inline input supporting `~` expansion, quote trimming, validation, and automatic duplicate-root switching).
@@ -50,6 +50,9 @@ This document tracks all user-facing features, bug fixes, and infrastructure imp
 - **Clickable main pane header controls:**
   - Left-click any visible file/delta tab or `‹`/`›` overflow arrow on the tab bar, or scroll the mouse wheel over the tab bar to cycle tabs without scrolling the document.
   - Left-click present status chips (`✓ proposal`, `✓ design`, `✓ specs`, `✓ tasks`) on a change header or `Δ pending:` change names on a main spec header to jump straight to that artifact/delta tab.
+- **Unified centered floating modals & scrollable Help (`?`):**
+  - `x` (Session Switcher), `t` (Theme Picker), and `?` (Help) all render as centered floating modals composited over the live UI with click-outside dismissal.
+  - `?` Help supports keyboard (`j`/`k`/arrows/`g`/`G`/`ctrl+d`/`ctrl+u`) and mouse-wheel scrolling with a scroll indicator so every shortcut stays readable in compact split panes (`esc`/`?`/`q`/outside click to close).
 - **Safe editor launch & dismissible errors:**
   - Checks `exec.LookPath` on `$VISUAL` → `$EDITOR` → `vi` before suspending the TUI; disables `e` and hides the `e edit` footer hint when no editor executable is available in `PATH` (preventing stuck `executable file not found` errors on Windows or minimal containers).
   - Pressing `esc` dismisses any transient footer error banner.

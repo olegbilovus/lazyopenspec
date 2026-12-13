@@ -50,7 +50,7 @@ func key(s string) tea.KeyPressMsg {
 func TestViewFitsTerminal(t *testing.T) {
 	for _, size := range [][2]int{{160, 45}, {80, 24}, {84, 46}, {60, 90}, {40, 10}, {20, 5}, {3, 2}, {1, 1}} {
 		m := fixtureModel(t, size[0], size[1])
-		for _, k := range []string{"", "tab", "j", "]", "z", "?", "esc", "t", "j", "enter", "x", "a", "esc", "x", "2", "enter", "d", "v", "tab", "v"} {
+		for _, k := range []string{"", "tab", "j", "]", "z", "?", "j", "G", "esc", "t", "j", "enter", "x", "a", "esc", "x", "2", "enter", "d", "v", "tab", "v"} {
 			if k != "" {
 				m = step(t, m, key(k))
 			}
@@ -262,5 +262,64 @@ func TestEscClearsEditorError(t *testing.T) {
 	m = step(t, m, key("esc"))
 	if m.err != nil {
 		t.Fatalf("expected esc to clear error, still have: %v", m.err)
+	}
+}
+
+func TestHelpModalCenteredScrollableAndDismissible(t *testing.T) {
+	// Use a short terminal (80x16) so help lines overflow and must scroll.
+	m := fixtureModel(t, 80, 16)
+	m = step(t, m, key("?"))
+	if !m.showHelp {
+		t.Fatal("expected showHelp=true after pressing ?")
+	}
+	if m.helpOffset != 0 {
+		t.Fatalf("initial helpOffset = %d, want 0", m.helpOffset)
+	}
+	topView := ansi.Strip(m.View().Content)
+	if !strings.Contains(topView, "Keys") || !strings.Contains(topView, "tab / shift+tab") {
+		t.Fatalf("help modal missing top content:\n%s", topView)
+	}
+	if !strings.Contains(topView, "[1] Changes") {
+		t.Fatalf("expected underlying UI panels visible around centered help modal:\n%s", topView)
+	}
+
+	// Scroll down via keyboard (j and G) to reach the bottom legend.
+	m = step(t, m, key("j"))
+	if m.helpOffset != 1 {
+		t.Fatalf("after j helpOffset = %d, want 1", m.helpOffset)
+	}
+	m = step(t, m, key("G"))
+	if m.helpOffset == 0 {
+		t.Fatal("expected G to scroll help to bottom in short terminal")
+	}
+	bottomView := ansi.Strip(m.View().Content)
+	if !strings.Contains(bottomView, "Legend:") || !strings.Contains(bottomView, "Activity:") || !strings.Contains(bottomView, "archived") || !strings.Contains(bottomView, "spec deltas, tasks") {
+		t.Fatalf("expected full Legend including Activity symbols visible after scrolling to bottom:\n%s", bottomView)
+	}
+
+	// Mouse wheel up scrolls back toward top.
+	prevOff := m.helpOffset
+	m = step(t, m, tea.MouseWheelMsg{X: 40, Y: 8, Button: tea.MouseWheelUp})
+	if m.helpOffset >= prevOff {
+		t.Fatalf("wheel up did not decrease helpOffset (%d -> %d)", prevOff, m.helpOffset)
+	}
+
+	// Clicking inside modal keeps it open; clicking outside closes it.
+	r := m.helpModalRect()
+	m = step(t, m, tea.MouseClickMsg{X: r.x + 2, Y: r.y + 2, Button: tea.MouseLeft})
+	if !m.showHelp {
+		t.Fatal("clicking inside help modal should keep it open")
+	}
+	m = step(t, m, tea.MouseClickMsg{X: 0, Y: 2, Button: tea.MouseLeft})
+	if m.showHelp {
+		t.Fatal("clicking outside help modal should close it")
+	}
+
+	// Reopen and verify q and ? close help without quitting.
+	m = step(t, m, key("?"))
+	next, cmd := m.Update(key("q"))
+	m = next.(Model)
+	if cmd != nil || m.showHelp {
+		t.Fatalf("q inside help should close modal without quitting: showHelp=%v cmd=%v", m.showHelp, cmd)
 	}
 }

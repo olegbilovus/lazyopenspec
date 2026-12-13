@@ -150,15 +150,19 @@ When vertical space for the list panels is constrained, unfocused list panels SH
 - **AND** pressing `z` again restores the multi-panel layout
 
 ### Requirement: Manual reload, external editor, help overlay, and mouse controls
-The viewer SHALL support forcing a snapshot and git reload via `r`, opening the active file tab in `$VISUAL`/`$EDITOR`/`vi` via `e` when present in `PATH`, toggling the Session Switcher via `x` (or clicking the header pill), toggling the Theme Picker via `t`, toggling the `?` help overlay (dismissed by any key), left-clicking panels/rows/tabs/chips, drag-selecting text, and wheel scrolling or tab cycling.
+The viewer SHALL support forcing reload via `r`, opening the active file in `$VISUAL`/`$EDITOR`/`vi` via `e` when in `PATH`, toggling the centered Session Switcher (`x` or header pill), Theme Picker (`t`), and scrollable Help modal (`?`), left-clicking panels/rows/tabs/chips, drag-selecting text, and wheel scrolling or tab cycling. The `?` Help modal SHALL scroll via `j`/`k`/arrows/`g`/`G`/`ctrl+d`/`ctrl+u`/wheel and close via `esc`, `?`, `q`, or outside click.
 
 #### Scenario: Opening the active artifact in an external editor
 - **WHEN** the user presses `e` while a file tab is active and an editor is available in `PATH`
 - **THEN** the viewer suspends the TUI and launches `$VISUAL` (or `$EDITOR`, or `vi` if neither is set) with the active tab's file path
 
 #### Scenario: Dismissing help overlay
-- **WHEN** the user opens help with `?` and then presses any key
-- **THEN** the help overlay closes without executing that key as a navigation command
+- **WHEN** the user opens help with `?` and presses `esc`, `?`, `q`, or left-clicks outside the centered modal
+- **THEN** the help modal closes without executing another navigation command
+
+#### Scenario: Scrolling the help modal in a short terminal
+- **WHEN** the user opens `?` Help in a short terminal where not all keybindings fit and presses `j` or scrolls the mouse wheel down
+- **THEN** the help modal scrolls downward to reveal the remaining keybindings and legend while keeping the underlying UI visible around it
 
 ### Requirement: Document viewport drag selection
 Left-clicking and dragging inside the main pane document viewport SHALL highlight text strictly within the document content area in both markdown and diff views, ignoring box borders and adjacent list panels. Dragging past the top or bottom viewport edge or scrolling the mouse wheel while dragging SHALL scroll the document and extend the selection. A plain click without dragging SHALL clear any prior selection without modifying the clipboard.
@@ -213,11 +217,11 @@ The viewer SHALL support multiple open directory sessions in memory, each mainta
 - **THEN** session B's unread count resets to 0 and its preserved tabs, scroll state, and Activity history are shown
 
 ### Requirement: Session switcher overlay and session management
-Pressing `x` (or clicking the header session badge when 2+ sessions are open) SHALL open a Session Switcher overlay listing all sessions with active (`*`) and unread (`●`) indicators, repo name, path, active change count, unread count, and last activity summary/time. Users SHALL switch via `j`/`k`/arrows + `enter`, `1`–`9`, or mouse click, add a directory via `a` (with `~` expansion and validation), close a session via `d` (keeping at least one open), and close the overlay via `esc` or `x`.
+Pressing `x` (or clicking the header session badge when 2+ sessions are open) SHALL open a centered floating Session Switcher modal over the live UI with active (`*`) and unread (`●`) indicators, repo name, path, active change count, unread count, and last activity summary/time. Users SHALL switch via `j`/`k`/arrows + `enter`, `1`–`9`, or click, add a directory via `a`, close a session via `d` (keeping >=1 open), and close via `esc`, `x`, or outside click.
 
 #### Scenario: Switching sessions via overlay keyboard or click
 - **WHEN** the user opens the Session Switcher with `x` and clicks or presses `enter` on another session
-- **THEN** the overlay closes, the viewer switches to that session, and the window title updates to that repository
+- **THEN** the modal closes, the viewer switches to that session, and the window title updates to that repository
 
 #### Scenario: Adding a directory session from the overlay
 - **WHEN** the user presses `a` inside the Session Switcher, enters a valid directory path (with optional `~`), and presses `enter`
@@ -227,6 +231,10 @@ Pressing `x` (or clicking the header session badge when 2+ sessions are open) SH
 - **WHEN** two sessions are open and the user presses `d` on a session inside the Session Switcher
 - **THEN** that session is removed and the remaining session stays active
 - **AND** pressing `d` when only one session remains leaves that session open
+
+#### Scenario: Clicking outside the Session Switcher closes it
+- **WHEN** the Session Switcher modal is open over the live UI and the user left-clicks outside its bounds
+- **THEN** the Session Switcher closes without changing the active session
 
 ### Requirement: Built-in color themes and live-preview Theme Picker
 The viewer SHALL provide seven built-in color themes (`default`, `matte-industrial`, `catppuccin-mocha`, `tokyo-night`, `gruvbox`, `nord`, `dracula`) inheriting the terminal background across panels, selections, GitLab MR diffs, and markdown. Pressing `t` SHALL open a centered floating Theme Picker over the live UI with color swatches and `*` active marker, live-previewing on `j`/`k`/arrows/wheel, confirming via `enter`/`1`–`7`/click, and reverting on `esc`/`t` or outside click.

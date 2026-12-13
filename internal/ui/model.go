@@ -89,6 +89,7 @@ type Model struct {
 	width, height int
 	zoom          bool
 	showHelp      bool
+	helpOffset    int
 	showThemes    bool
 	themeCursor   int
 	themeOffset   int
@@ -205,6 +206,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.clampAll()
 		m.clampSessionCursor()
 		m.clampThemeCursor()
+		m.clampHelpOffset()
 
 	case tea.BackgroundColorMsg:
 		m.isDark = msg.IsDark()
@@ -478,15 +480,14 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.handleSessionKey(msg)
 	}
 	if m.showHelp {
-		m.showHelp = false
-		return nil
+		return m.handleHelpKey(msg)
 	}
 	key := msg.String()
 	switch key {
 	case "q", "ctrl+c":
 		return tea.Quit
 	case "?":
-		m.showHelp = true
+		m.openHelpOverlay()
 	case "t":
 		m.openThemesOverlay()
 	case "x":
@@ -741,9 +742,6 @@ func (m *Model) jumpTo(e spec.Event) {
 }
 
 func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
-	if m.showHelp {
-		return
-	}
 	mouse := msg.Mouse()
 	delta := 0
 	switch mouse.Button {
@@ -760,6 +758,10 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
 	}
 	if m.showSessions {
 		m.handleSessionWheel(delta)
+		return
+	}
+	if m.showHelp {
+		m.handleHelpWheel(delta)
 		return
 	}
 	g := m.geometry()
@@ -794,11 +796,12 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
 }
 
 func (m *Model) handleClick(msg tea.MouseClickMsg) {
-	if m.showHelp {
-		return
-	}
 	mouse := msg.Mouse()
 	if mouse.Button != tea.MouseLeft {
+		return
+	}
+	if m.showHelp {
+		m.handleHelpClick(mouse)
 		return
 	}
 	if mouse.Y == 0 && len(m.sessions) > 1 {
