@@ -6,7 +6,7 @@ import (
 	"sort"
 	"time"
 
-	"src.rest/cat/lazyopenspec/internal/spec"
+	"github.com/olegbilovus/lazyopenspec/internal/spec"
 )
 
 const maxVersionsPerFile = 50

@@ -7,7 +7,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"src.rest/cat/lazyopenspec/internal/diffx"
+	"github.com/olegbilovus/lazyopenspec/internal/diffx"
 )
 
 // renderGitLabDiff formats a parsed unified diff in a GitLab MR Changes style:

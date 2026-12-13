@@ -10,9 +10,9 @@ import (
 	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
 
-	"src.rest/cat/lazyopenspec/internal/diffx"
-	"src.rest/cat/lazyopenspec/internal/gitx"
-	"src.rest/cat/lazyopenspec/internal/spec"
+	"github.com/olegbilovus/lazyopenspec/internal/diffx"
+	"github.com/olegbilovus/lazyopenspec/internal/gitx"
+	"github.com/olegbilovus/lazyopenspec/internal/spec"
 )
 
 // target is the item shown in the main pane.

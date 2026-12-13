@@ -11,7 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"src.rest/cat/lazyopenspec/internal/spec"
+	"github.com/olegbilovus/lazyopenspec/internal/spec"
 )
 
 func TestSelectionNormalization(t *testing.T) {

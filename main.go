@@ -11,8 +11,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"src.rest/cat/lazyopenspec/internal/spec"
-	"src.rest/cat/lazyopenspec/internal/ui"
+	"github.com/olegbilovus/lazyopenspec/internal/spec"
+	"github.com/olegbilovus/lazyopenspec/internal/ui"
 )
 
 // version is set by release builds (-ldflags "-X main.version=v1.2.3").

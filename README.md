@@ -1,19 +1,32 @@
 # lazyopenspec
 
+> **Fork notice:** This is a fork of [FelineStateMachine/lazyopenspec](https://github.com/FelineStateMachine/lazyopenspec) with additional interactive viewing, diffing, and navigation features listed below.
+
 A lazygit-style terminal viewer for [OpenSpec](https://github.com/Fission-AI/OpenSpec) repos, built on
 [Bubble Tea v2](https://github.com/charmbracelet/bubbletea). Leave it open in a split while agents work and watch
 changes, task progress, and spec deltas update as files land on disk, with a running feed of what was touched.
 
 ![Following a swarm of simulated agents: tasks checked off, new changes drafted, a change archived](docs/media/demo.gif)
 
+## Changes in this fork
+
+- **Document text selection & clipboard copy**: Left-click and drag directly inside the main pane viewport (ignoring borders and side panels, with edge/wheel drag scrolling) to select and auto-copy plain text via OSC 52 plus native OS clipboard fallback (`clip`, `pbcopy`, `wl-copy`/`xclip`/`xsel`). Press `y` to re-copy and `esc` to clear the selection; live file edits automatically cancel stale selections.
+- **Activity version history, semantic delta diffs, and GitLab MR-style diff view**:
+  - Active (unarchived) change artifacts are seeded into `[4] Activity` at startup as `v1` so they are immediately readable and diffable.
+  - File edits in Activity are grouped per file with in-memory version history (`v1..vN`) that expands underneath when clicked or selected.
+  - Pressing `d` renders a GitLab MR-style diff (file header with `+N -M` stats, dual old/new line numbers, tinted red/green row backgrounds, and inline word-level highlights) — showing `git diff HEAD` on Specs/Changes/Archive, and in-memory version diffs (`v(K-1) → vK`) on Activity. For `v1` of a change's delta spec (`specs/<cap>/spec.md`) targeting an existing main spec, the delta is semantically projected onto `openspec/specs/<cap>/spec.md` so untouched requirements are never shown as deleted.
+- **Clickable main pane header tabs, status chips, and pending deltas**: Left-click any visible file/delta tab or `‹`/`›` overflow arrow on the tab bar, scroll the mouse wheel over the tab bar to cycle tabs, or click status chips (`✓ proposal`, `✓ design`, `✓ specs`, `✓ tasks`) and `Δ pending:` change names on main specs.
+- **Archived activity link updates**: Archiving a change automatically re-links its earlier Activity entries to `Archive` (opening the exact artifact tab, with fallback to `Specs` for missing delta specs).
+- **OpenSpec specs & branch CI**: Initialized OpenSpec baseline capability specs in this repository and updated GitHub Actions CI to run on every branch push.
+
 ## Install
 
 ```sh
-go install src.rest/cat/lazyopenspec@latest   # needs Go 1.27+
+go install github.com/olegbilovus/lazyopenspec@latest   # needs Go 1.27+
 ```
 
 Or download a binary for macOS, Linux, or Windows from
-[Releases](https://github.com/FelineStateMachine/lazyopenspec/releases).
+[Releases](https://github.com/olegbilovus/lazyopenspec/releases).
 
 ## Run
 

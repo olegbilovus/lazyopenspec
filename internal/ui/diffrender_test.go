@@ -6,7 +6,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"src.rest/cat/lazyopenspec/internal/diffx"
+	"github.com/olegbilovus/lazyopenspec/internal/diffx"
 )
 
 func TestRenderGitLabDiff(t *testing.T) {

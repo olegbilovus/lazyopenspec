@@ -1,4 +1,4 @@
-module src.rest/cat/lazyopenspec
+module github.com/olegbilovus/lazyopenspec
 
 go 1.27.1
 

@@ -13,8 +13,8 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 
-	"src.rest/cat/lazyopenspec/internal/gitx"
-	"src.rest/cat/lazyopenspec/internal/spec"
+	"github.com/olegbilovus/lazyopenspec/internal/gitx"
+	"github.com/olegbilovus/lazyopenspec/internal/spec"
 )
 
 type panelID int

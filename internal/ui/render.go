@@ -10,7 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"src.rest/cat/lazyopenspec/internal/spec"
+	"github.com/olegbilovus/lazyopenspec/internal/spec"
 )
 
 func (m Model) render() string {
