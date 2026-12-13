@@ -50,7 +50,7 @@ func key(s string) tea.KeyPressMsg {
 func TestViewFitsTerminal(t *testing.T) {
 	for _, size := range [][2]int{{160, 45}, {80, 24}, {84, 46}, {60, 90}, {40, 10}, {20, 5}, {3, 2}, {1, 1}} {
 		m := fixtureModel(t, size[0], size[1])
-		for _, k := range []string{"", "tab", "j", "]", "z", "?", "esc", "x", "a", "esc", "x", "2", "enter", "d", "v", "tab", "v"} {
+		for _, k := range []string{"", "tab", "j", "]", "z", "?", "esc", "t", "j", "enter", "x", "a", "esc", "x", "2", "enter", "d", "v", "tab", "v"} {
 			if k != "" {
 				m = step(t, m, key(k))
 			}

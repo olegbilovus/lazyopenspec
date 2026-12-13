@@ -6,7 +6,7 @@ Covers command-line flags, argument handling, version reporting, and locating th
 ## Requirements
 
 ### Requirement: Command-line flags and argument ordering
-The CLI SHALL accept optional flags `--interval` (default `400ms`), `--follow` (default `false`), `--portrait` (default `auto`), and `--version` (default `false`), along with zero or more positional target paths (default `.`), regardless of whether flags appear before, between, or after positional paths. Multiple paths resolving to the same OpenSpec root SHALL be deduplicated in argument order.
+The CLI SHALL accept optional flags `--interval` (default `400ms`), `--follow` (default `false`), `--portrait` (default `auto`), `--theme` (default `default`, falling back to `LAZYOPENSPEC_THEME`), and `--version` (default `false`), along with zero or more positional target paths (default `.`), regardless of flag order. Multiple paths resolving to the same OpenSpec root SHALL be deduplicated in argument order.
 
 #### Scenario: Flags provided after positional path
 - **WHEN** the user runs `lazyopenspec ~/code/repo --follow --interval 1s`
@@ -23,7 +23,22 @@ The CLI SHALL accept optional flags `--interval` (default `400ms`), `--follow` (
 
 #### Scenario: Default invocation with no arguments
 - **WHEN** the user runs `lazyopenspec` with no arguments
-- **THEN** the CLI uses `.` as the target path, `400ms` as the poll interval, follow mode disabled, and `auto` portrait mode
+- **THEN** the CLI uses `.` as the target path, `400ms` as the poll interval, follow mode disabled, `auto` portrait mode, and the `default` theme (or `LAZYOPENSPEC_THEME` if set)
+
+### Requirement: Theme flag and environment variable validation
+The CLI SHALL resolve the initial theme from `--theme` when provided, otherwise from `LAZYOPENSPEC_THEME`, otherwise `default`. If the resolved theme name is not a built-in theme, the CLI MUST print an error listing the valid themes to stderr and exit with status code 2.
+
+#### Scenario: Starting with a valid theme flag
+- **WHEN** the user runs `lazyopenspec --theme matte-industrial`
+- **THEN** the CLI starts the viewer using the `matte-industrial` theme
+
+#### Scenario: Falling back to LAZYOPENSPEC_THEME
+- **WHEN** `LAZYOPENSPEC_THEME=nord` is set and `--theme` is omitted
+- **THEN** the CLI starts the viewer using the `nord` theme
+
+#### Scenario: Rejecting an unknown theme name
+- **WHEN** the user runs `lazyopenspec --theme neon-vapor`
+- **THEN** the CLI prints an error listing valid theme names to stderr and exits with status code 2
 
 ### Requirement: Portrait mode flag validation
 The CLI SHALL accept only `auto`, `always`, or `never` for `--portrait`, and MUST exit with status code 2 and an error message on stderr for any other value.

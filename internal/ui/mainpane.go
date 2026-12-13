@@ -158,7 +158,7 @@ func (m *Model) syncMain() tea.Cmd {
 	if m.snap != nil {
 		state = fmt.Sprint(m.snap.Exists)
 	}
-	contentKey := fmt.Sprintf("%s|%d|%s|%dx%d|%t|%s", viewKey, tb.mod.UnixNano(), dirty, w, vpH, m.theme.isDark, state)
+	contentKey := fmt.Sprintf("%s|%d|%s|%dx%d|%s|%t|%s", viewKey, tb.mod.UnixNano(), dirty, w, vpH, m.theme.name, m.theme.isDark, state)
 	if contentKey == m.mainKey && tb.content == m.rawContent && m.vp.Width() == w && m.vp.Height() == vpH {
 		return nil
 	}
@@ -201,7 +201,7 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 	oldText, newText, badge, baseStamp := m.activityDiffTexts(entry, verIdx)
 
 	viewKey := fmt.Sprintf("act:%s|v%d|%t|%t", entry.key, ver.num, m.diffMode, m.diffTotal)
-	contentKey := fmt.Sprintf("%s|%d|%d|%s|%dx%d|%t", viewKey, ver.time.UnixNano(), len(ver.content), baseStamp, w, vpH, m.theme.isDark)
+	contentKey := fmt.Sprintf("%s|%d|%d|%s|%dx%d|%s|%t", viewKey, ver.time.UnixNano(), len(ver.content), baseStamp, w, vpH, m.theme.name, m.theme.isDark)
 	if contentKey == m.mainKey && ver.content == m.rawContent && m.vp.Width() == w && m.vp.Height() == vpH {
 		return nil
 	}

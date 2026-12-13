@@ -48,6 +48,7 @@ type Options struct {
 	Interval time.Duration
 	Follow   bool
 	Portrait PortraitMode // stack panels above the main pane: auto, always, never
+	Theme    string       // color theme name (default: "default")
 }
 
 type (
@@ -80,12 +81,18 @@ type (
 type Model struct {
 	*sessionState
 
-	opts  Options
-	theme theme
+	opts      Options
+	theme     theme
+	themeName string
+	isDark    bool
 
 	width, height int
 	zoom          bool
 	showHelp      bool
+	showThemes    bool
+	themeCursor   int
+	themeOffset   int
+	prevTheme     string
 	portraitMode  PortraitMode
 
 	sessions        []*sessionState
@@ -123,11 +130,17 @@ func New(opts Options) Model {
 		nextID++
 		sessions = append(sessions, newSessionState(nextID, t, opts.Follow, now))
 	}
+	themeName, ok := NormalizeTheme(opts.Theme)
+	if !ok {
+		themeName = DefaultTheme
+	}
 	_, canEdit := resolveEditor()
 	return Model{
 		sessionState:  sessions[0],
 		opts:          opts,
-		theme:         newTheme(true),
+		theme:         newThemeByName(themeName, true),
+		themeName:     themeName,
+		isDark:        true,
 		portraitMode:  opts.Portrait,
 		sessions:      sessions,
 		active:        0,
@@ -191,11 +204,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.clampAll()
 		m.clampSessionCursor()
+		m.clampThemeCursor()
 
 	case tea.BackgroundColorMsg:
-		m.theme = newTheme(msg.IsDark())
+		m.isDark = msg.IsDark()
+		m.theme = newThemeByName(m.themeName, m.isDark)
 		for _, s := range m.sessions {
-			s.mainKey = "" // re-render markdown with the new style
+			s.mainKey = "" // re-render markdown with the new polarity
 		}
 
 	case scannedMsg:
@@ -456,6 +471,9 @@ func (m *Model) clampAll() {
 }
 
 func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
+	if m.showThemes {
+		return m.handleThemeKey(msg)
+	}
 	if m.showSessions {
 		return m.handleSessionKey(msg)
 	}
@@ -469,6 +487,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return tea.Quit
 	case "?":
 		m.showHelp = true
+	case "t":
+		m.openThemesOverlay()
 	case "x":
 		m.openSessionsOverlay()
 	case "tab":
@@ -734,6 +754,10 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
 	default:
 		return
 	}
+	if m.showThemes {
+		m.handleThemeWheel(delta)
+		return
+	}
 	if m.showSessions {
 		m.handleSessionWheel(delta)
 		return
@@ -788,6 +812,10 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 			return
 		}
 	}
+	if m.showThemes {
+		m.handleThemeClick(mouse)
+		return
+	}
 	if m.showSessions {
 		m.handleSessionClick(mouse)
 		return
@@ -826,7 +854,7 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 }
 
 func (m *Model) handleMotion(msg tea.MouseMotionMsg) {
-	if !m.sel.dragging || m.showHelp || m.showSessions || len(m.docLines) == 0 {
+	if !m.sel.dragging || m.showHelp || m.showSessions || m.showThemes || len(m.docLines) == 0 {
 		return
 	}
 	mouse := msg.Mouse()

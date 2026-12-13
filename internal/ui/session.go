@@ -135,6 +135,9 @@ func (m Model) otherUnreadCount() int {
 }
 
 func (m *Model) openSessionsOverlay() {
+	if m.showThemes {
+		m.closeThemesOverlay(true)
+	}
 	m.showSessions = true
 	m.addingSession = false
 	m.sessionInputErr = ""

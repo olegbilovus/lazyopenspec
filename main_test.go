@@ -53,3 +53,18 @@ func TestParseArgsMixedFlagsAndMultiplePaths(t *testing.T) {
 		t.Errorf("positional = %v, want [/repo-a /repo-b]", pos)
 	}
 }
+
+func TestResolveTheme(t *testing.T) {
+	if got, err := resolveTheme("", ""); err != nil || got != "default" {
+		t.Fatalf("empty -> (%q, %v), want (default, nil)", got, err)
+	}
+	if got, err := resolveTheme("", "nord"); err != nil || got != "nord" {
+		t.Fatalf("env fallback -> (%q, %v), want (nord, nil)", got, err)
+	}
+	if got, err := resolveTheme("Matte-Industrial", "nord"); err != nil || got != "matte-industrial" {
+		t.Fatalf("flag precedence -> (%q, %v), want (matte-industrial, nil)", got, err)
+	}
+	if _, err := resolveTheme("neon-vapor", ""); err == nil {
+		t.Fatal("expected error for unknown theme name")
+	}
+}

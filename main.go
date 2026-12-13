@@ -74,10 +74,23 @@ func parseArgs(args []string, fs *flag.FlagSet) ([]string, error) {
 	return positional, nil
 }
 
+func resolveTheme(flagVal, envVal string) (string, error) {
+	raw := flagVal
+	if strings.TrimSpace(raw) == "" {
+		raw = envVal
+	}
+	name, ok := ui.NormalizeTheme(raw)
+	if !ok {
+		return "", fmt.Errorf("--theme must be one of %s (got %q)", strings.Join(ui.ThemeNames(), ", "), raw)
+	}
+	return name, nil
+}
+
 func main() {
 	interval := flag.Duration("interval", 400*time.Millisecond, "how often to poll openspec/ for edits")
 	follow := flag.Bool("follow", false, "start in follow mode (jump to whatever changes)")
 	portrait := flag.String("portrait", "auto", "stack panels above the main pane like lazygit's portraitMode: auto (when <=84 cols and >=46 rows), always, never")
+	themeFlag := flag.String("theme", "", "color theme: "+strings.Join(ui.ThemeNames(), ", ")+" (default: default, or $LAZYOPENSPEC_THEME)")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "usage: lazyopenspec [flags] [path...]\n\n")
@@ -97,6 +110,12 @@ func main() {
 		os.Exit(2)
 	}
 
+	themeName, err := resolveTheme(*themeFlag, os.Getenv("LAZYOPENSPEC_THEME"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "lazyopenspec:", err)
+		os.Exit(2)
+	}
+
 	targets, err := resolveSessions(positional)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "lazyopenspec:", err)
@@ -110,6 +129,7 @@ func main() {
 		Interval: *interval,
 		Follow:   *follow,
 		Portrait: portraitMode,
+		Theme:    themeName,
 	}))
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "lazyopenspec:", err)

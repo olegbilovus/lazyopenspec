@@ -40,6 +40,11 @@ func (m Model) render() string {
 			body = lipgloss.JoinHorizontal(lipgloss.Top, side, m.renderMain(g.main))
 		}
 	}
+	if m.showThemes {
+		r := m.themeModalRect()
+		modal := m.renderThemesOverlay(r)
+		body = overlayAt(body, modal, g.body.w, g.body.h, r.x-g.body.x, r.y-g.body.y, r.w)
+	}
 
 	lines := strings.Split(m.renderHeader()+"\n"+body, "\n")
 	if len(lines) > m.height-footerRows {
@@ -203,6 +208,7 @@ func (m Model) helpText(w int) string {
 		{"s", "sort changes by name / most recently edited"},
 		{"z", "zoom main pane"},
 		{"v", "toggle vertical stack (portrait) layout"},
+		{"t", "open color theme picker (live preview)"},
 		{"x", "open session switcher (multi-directory tracking)"},
 		{"c", "clear activity log"},
 		{"r", "force reload"},

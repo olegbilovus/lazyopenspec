@@ -9,6 +9,8 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 target="${1:-/tmp/lazyopenspec-demo}"
 agents="${AGENTS:-3}"
+min_delay_ds="${MIN_DELAY_DS:-5}"   # tenths of a second (default 0.5s)
+max_delay_ds="${MAX_DELAY_DS:-30}"  # tenths of a second (default 3.0s)
 changes="$target/openspec/changes"
 topics="add-recurring-tasks:task-management add-api-tokens:user-auth add-audit-log:audit-log add-bulk-edit:task-management improve-search-ranking:search add-slack-alerts:notifications"
 
@@ -127,8 +129,10 @@ archive_done() { # archive a change whose tasks are all checked
 
 agent() {
 	local id="$1"
+	local span=$((max_delay_ds - min_delay_ds + 1))
+	[ "$span" -lt 1 ] && span=1
 	while true; do
-		sleep "$(awk -v r="$RANDOM" 'BEGIN { printf "%.1f", 0.5 + (r % 26) / 10 }')"
+		sleep "$(awk -v r="$RANDOM" -v lo="$min_delay_ds" -v sp="$span" 'BEGIN { printf "%.1f", (lo + (r % sp)) / 10 }')"
 		case $((RANDOM % 10)) in
 			0 | 1 | 2 | 3) check_task "$id" || advance_change "$id" || true ;;
 			4 | 5) advance_change "$id" || check_task "$id" || true ;;
