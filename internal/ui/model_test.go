@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -201,5 +203,64 @@ func TestTabWindowKeepsActiveTabVisible(t *testing.T) {
 	}
 	if got := ansi.Strip(m.tabWindow(parts, 0, 30)); !strings.HasSuffix(got, " ›") {
 		t.Errorf("tabs hidden on the right should be marked: %q", got)
+	}
+}
+
+func TestEditDisabledWhenEditorMissing(t *testing.T) {
+	// No $VISUAL/$EDITOR and empty PATH -> fallback "vi" is absent.
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", "")
+	t.Setenv("PATH", t.TempDir())
+
+	m := fixtureModel(t, 120, 40)
+	if m.canEdit {
+		t.Fatal("expected canEdit=false when vi is not in PATH")
+	}
+	if footer := ansi.Strip(m.renderFooter()); strings.Contains(footer, "e edit") {
+		t.Errorf("footer should hide e edit when no editor is available: %q", footer)
+	}
+	next, cmd := m.Update(key("e"))
+	m = next.(Model)
+	if cmd != nil {
+		t.Fatal("pressing e without an installed editor must not return an exec cmd")
+	}
+	if m.err != nil {
+		t.Fatalf("unexpected error after pressing e: %v", m.err)
+	}
+
+	// Misconfigured $EDITOR pointing to a nonexistent binary -> still disallowed.
+	t.Setenv("EDITOR", "definitely-not-a-real-editor-xyz")
+	if _, ok := resolveEditor(); ok {
+		t.Fatal("expected resolveEditor=false for missing $EDITOR binary")
+	}
+
+	// Valid executable in $EDITOR -> allowed and advertised in footer.
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EDITOR", exe)
+	m2 := fixtureModel(t, 120, 40)
+	if !m2.canEdit {
+		t.Fatal("expected canEdit=true when $EDITOR exists")
+	}
+	if footer := ansi.Strip(m2.renderFooter()); !strings.Contains(footer, "e edit") {
+		t.Errorf("footer should show e edit when editor is available: %q", footer)
+	}
+	_, cmd = m2.Update(key("e"))
+	if cmd == nil {
+		t.Fatal("pressing e with a valid editor should return an exec cmd")
+	}
+}
+
+func TestEscClearsEditorError(t *testing.T) {
+	m := fixtureModel(t, 120, 40)
+	m = step(t, m, editorDoneMsg{err: errors.New("editor failed")})
+	if m.err == nil {
+		t.Fatal("expected editorDoneMsg error to be recorded")
+	}
+	m = step(t, m, key("esc"))
+	if m.err != nil {
+		t.Fatalf("expected esc to clear error, still have: %v", m.err)
 	}
 }

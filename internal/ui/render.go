@@ -150,7 +150,9 @@ func (m Model) renderFooter() string {
 				hints = append(hints, hint("D", "total"))
 			}
 		}
-		hints = append(hints, hint("e", "edit"))
+		if m.canEdit {
+			hints = append(hints, hint("e", "edit"))
+		}
 		if m.sel.hasRange() {
 			hints = append(hints, hint("y", "copy"), hint("esc", "clear"))
 		} else {
@@ -165,7 +167,10 @@ func (m Model) renderFooter() string {
 		}
 		hints = append(hints, hint("enter", "jump"), hint("c", "clear"))
 	default:
-		hints = []string{hint("j/k", "move"), hint("enter", "read"), hint("[ ]", "tab"), hint("d", "diff"), hint("e", "edit")}
+		hints = []string{hint("j/k", "move"), hint("enter", "read"), hint("[ ]", "tab"), hint("d", "diff")}
+		if m.canEdit {
+			hints = append(hints, hint("e", "edit"))
+		}
 		if m.focus == panelChanges {
 			hints = append(hints, hint("s", "sort"))
 		}

@@ -99,6 +99,7 @@ type Model struct {
 	sessionInputErr string
 
 	now           time.Time
+	canEdit       bool
 	copyClipboard func(string) tea.Cmd
 	copyNotice    string
 	copyUntil     time.Time
@@ -122,6 +123,7 @@ func New(opts Options) Model {
 		nextID++
 		sessions = append(sessions, newSessionState(nextID, t, opts.Follow, now))
 	}
+	_, canEdit := resolveEditor()
 	return Model{
 		sessionState:  sessions[0],
 		opts:          opts,
@@ -132,6 +134,7 @@ func New(opts Options) Model {
 		nextSessionID: nextID,
 		sessionInput:  newSessionInput(),
 		now:           now,
+		canEdit:       canEdit,
 		copyClipboard: copyToClipboardCmd,
 		renderer:      newMDRenderer(),
 	}
@@ -485,7 +488,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.setFocus(panelMain)
 		}
 	case "esc":
-		if m.sel.hasRange() || m.sel.dragging {
+		if m.err != nil {
+			m.err = nil
+		} else if m.sel.hasRange() || m.sel.dragging {
 			m.clearSelection()
 		} else if m.focus == panelMain {
 			if m.fromActivity {
@@ -900,20 +905,40 @@ func (m *Model) refreshViewportSelection() {
 	m.vp.SetYOffset(yoff)
 }
 
+// resolveEditor returns the command and arguments for `e` edit by checking
+// $VISUAL, $EDITOR, and the fallback "vi". It returns ok=false when the
+// resolved executable is not found in PATH so the TUI never suspends only to
+// fail with an executable-not-found error.
+func resolveEditor() ([]string, bool) {
+	editor := strings.TrimSpace(os.Getenv("VISUAL"))
+	if editor == "" {
+		editor = strings.TrimSpace(os.Getenv("EDITOR"))
+	}
+	if editor == "" {
+		editor = "vi"
+	}
+	fields := strings.Fields(editor)
+	if len(fields) == 0 {
+		return nil, false
+	}
+	if _, err := exec.LookPath(fields[0]); err != nil {
+		return nil, false
+	}
+	return fields, true
+}
+
 func (m *Model) editCmd() tea.Cmd {
+	fields, ok := resolveEditor()
+	m.canEdit = ok
+	if !ok {
+		return nil
+	}
 	t := m.target()
 	tab, ok := m.currentTab(t)
 	if !ok {
 		return nil
 	}
-	editor := os.Getenv("VISUAL")
-	if editor == "" {
-		editor = os.Getenv("EDITOR")
-	}
-	if editor == "" {
-		editor = "vi"
-	}
-	args := append(strings.Fields(editor), tab.path)
+	args := append(fields, tab.path)
 	c := exec.Command(args[0], args[1:]...) //nolint:gosec // user-chosen editor
 	return tea.ExecProcess(c, func(err error) tea.Msg { return editorDoneMsg{err} })
 }
