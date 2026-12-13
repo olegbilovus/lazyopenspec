@@ -1,0 +1,11 @@
+.git
+.github
+.agents
+.forge
+bin/
+dist/
+demo/
+docs/
+openspec/
+scripts/
+testdata/

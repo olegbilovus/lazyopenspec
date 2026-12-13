@@ -1,6 +1,7 @@
-# Cross-compiles static Go binaries for every selected platform, generates SLSA
-# build-provenance attestations for each artifact, and uploads them to a GitHub
-# release.
+# Cross-compiles static Go binaries for every selected platform, optionally
+# builds and publishes the multi-arch GHCR container image (via
+# release-docker.yml), generates SLSA build-provenance attestations for each
+# artifact, and uploads binaries to a GitHub release.
 #
 # Triggers:
 #   - workflow_dispatch — run manually from the Actions tab. Optional `tag`
@@ -12,8 +13,9 @@
 # (GitHub limitation). Make the repo public or move it to an organization
 # to enable signed provenance.
 #
-# Verify a downloaded binary locally with:
+# Verify a downloaded binary or container image locally with:
 #   gh attestation verify <file> --repo olegbilovus/lazyopenspec
+#   gh attestation verify oci://ghcr.io/olegbilovus/lazyopenspec:<tag> --owner olegbilovus
 
 name: Release Build
 
@@ -52,6 +54,14 @@ on:
         description: "Build binary for Windows arm64"
         type: boolean
         default: true
+      build_docker:
+        description: "Build and push multi-arch container image to GHCR"
+        type: boolean
+        default: true
+      push_latest:
+        description: "Tag pushed container image as :latest"
+        type: boolean
+        default: true
   # release:
   #   types: [published]
 
@@ -66,8 +76,11 @@ jobs:
     outputs:
       tag: ${{ steps.pick.outputs.tag }}
       targets: ${{ steps.targets.outputs.targets }}
+      has_binaries: ${{ steps.targets.outputs.has_binaries }}
       all_targets: ${{ steps.targets.outputs.all_targets }}
       run_checks: ${{ steps.targets.outputs.run_checks }}
+      build_docker: ${{ steps.targets.outputs.build_docker }}
+      push_latest: ${{ steps.targets.outputs.push_latest }}
     steps:
       - name: Pick release tag
         id: pick
@@ -106,6 +119,8 @@ jobs:
           D_AMD64: ${{ inputs.build_darwin_amd64 }}
           W_AMD64: ${{ inputs.build_windows_amd64 }}
           W_ARM64: ${{ inputs.build_windows_arm64 }}
+          DOCKER: ${{ inputs.build_docker }}
+          LATEST: ${{ inputs.push_latest }}
         run: |
           set -euo pipefail
           # On release: published (no inputs), run checks and build all targets.
@@ -114,6 +129,7 @@ jobs:
             L_AMD64=true; L_ARM64=true
             D_ARM64=true; D_AMD64=true
             W_AMD64=true; W_ARM64=true
+            DOCKER=true; LATEST=true
           fi
 
           TARGETS=()
@@ -124,8 +140,13 @@ jobs:
           [ "$W_AMD64" = "true" ] && TARGETS+=("windows/amd64")
           [ "$W_ARM64" = "true" ] && TARGETS+=("windows/arm64")
 
-          if [ ${#TARGETS[@]} -eq 0 ]; then
-            echo "::error::No target platforms selected. Enable at least one build_* checkbox."
+          HAS_BINARIES=false
+          if [ ${#TARGETS[@]} -gt 0 ]; then
+            HAS_BINARIES=true
+          fi
+
+          if [ "$HAS_BINARIES" = "false" ] && [ "$DOCKER" != "true" ]; then
+            echo "::error::Nothing selected. Enable at least one build_* checkbox or build_docker."
             exit 1
           fi
 
@@ -135,15 +156,20 @@ jobs:
           fi
 
           TARGET_LIST="${TARGETS[*]}"
-          echo "Selected targets: $TARGET_LIST (all=$ALL_TARGETS)"
+          echo "Selected targets: ${TARGET_LIST:-none} (all=$ALL_TARGETS)"
+          echo "Build Docker image: $DOCKER (latest=$LATEST)"
           echo "Run checks: $INPUT_RUN_CHECKS"
           echo "targets=$TARGET_LIST" >> "$GITHUB_OUTPUT"
+          echo "has_binaries=$HAS_BINARIES" >> "$GITHUB_OUTPUT"
           echo "all_targets=$ALL_TARGETS" >> "$GITHUB_OUTPUT"
           echo "run_checks=$INPUT_RUN_CHECKS" >> "$GITHUB_OUTPUT"
+          echo "build_docker=$DOCKER" >> "$GITHUB_OUTPUT"
+          echo "push_latest=$LATEST" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build, attest, and upload binaries
     needs: resolve
+    if: needs.resolve.outputs.has_binaries == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -216,3 +242,17 @@ jobs:
         run: |
           set -euo pipefail
           gh release upload "$TAG" dist/* --clobber
+
+  docker:
+    name: Build & publish container image
+    needs: resolve
+    if: needs.resolve.outputs.build_docker == 'true'
+    uses: ./.github/workflows/release-docker.yml
+    with:
+      tag: ${{ needs.resolve.outputs.tag }}
+      push_latest: ${{ needs.resolve.outputs.push_latest == 'true' }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write

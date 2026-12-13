@@ -18,7 +18,8 @@ changes, task progress, and spec deltas update as files land on disk, with a run
   - Pressing `d` renders a GitLab MR-style diff (file header with `+N -M` stats, dual old/new line numbers, tinted red/green row backgrounds, and inline word-level highlights) — showing `git diff HEAD` on Specs/Changes/Archive, and in-memory version diffs (`v(K-1) → vK`) on Activity. Press `D` (or click the `[diff: ...]` badge) in Activity to toggle between **Step** (`v(K-1) → vK`) and **Total** (`v1 → vK` for regular files, or projecting `vK` onto `openspec/specs/<cap>/spec.md` for delta specs so untouched requirements are never shown as deleted).
 - **Clickable main pane header tabs, status chips, and pending deltas**: Left-click any visible file/delta tab or `‹`/`›` overflow arrow on the tab bar, scroll the mouse wheel over the tab bar to cycle tabs, or click status chips (`✓ proposal`, `✓ design`, `✓ specs`, `✓ tasks`) and `Δ pending:` change names on main specs.
 - **Archived activity link updates**: Archiving a change automatically re-links its earlier Activity entries to `Archive` (opening the exact artifact tab, with fallback to `Specs` for missing delta specs).
-- **OpenSpec specs, branch CI, and SLSA release builds**: Initialized OpenSpec baseline capability specs in this repository, updated GitHub Actions CI to run on every branch push, and added a manual `workflow_dispatch` release pipeline that cross-compiles static binaries with SLSA build-provenance attestations.
+- **Docker / Podman container support & SLSA releases**: Added a multi-stage Alpine + `git` `Dockerfile` (`--read-only --network none` friendly for isolated environments and agent sandbox volumes), a manual `workflow_dispatch` release pipeline with SLSA build-provenance attestations for both static binaries and multi-arch GHCR container images (`linux/amd64`, `linux/arm64`), and path-filtered CI.
+- **OpenSpec specs & branch CI**: Initialized OpenSpec baseline capability specs in this repository and updated GitHub Actions CI to run on every branch push when source/test files change.
 
 ## Install
 
@@ -45,6 +46,45 @@ lazyopenspec --interval 1s      # poll less often (default 400ms)
 ```
 
 It only reads files. `git` is optional; without it you lose the uncommitted markers and the diff view.
+
+## Run in a container (Docker / Podman)
+
+You can run `lazyopenspec` in an isolated, read-only container with no network access — useful when you don't want a local Go install or when watching an AI agent's sandboxed volume. The container image bundles `git` (with `safe.directory=*`) so branch, dirty markers, and `d` diffs keep working on mounted repos.
+
+Both `docker` and `podman` work identically (swap `docker` for `podman` below):
+
+```sh
+# Watch the current repository read-only
+docker run --rm -it --read-only --network none \
+  -v "$PWD:/workspace:ro" \
+  ghcr.io/olegbilovus/lazyopenspec
+
+# Watch multiple repositories (press x inside the TUI to switch sessions)
+docker run --rm -it --read-only --network none \
+  -v ~/code/repo-a:/repos/repo-a:ro \
+  -v ~/code/repo-b:/repos/repo-b:ro \
+  ghcr.io/olegbilovus/lazyopenspec /repos/repo-a /repos/repo-b --follow
+
+# Attach read-only to a named volume shared with an agent sandbox container
+docker run --rm -it --read-only --network none \
+  -v agent-workspace:/workspace:ro \
+  ghcr.io/olegbilovus/lazyopenspec --follow
+```
+
+On PowerShell, replace `"$PWD:/workspace:ro"` with `"${PWD}:/workspace:ro"`.
+
+Optional shell alias:
+
+```sh
+alias lazyopenspec='docker run --rm -it --read-only --network none -v "$PWD:/workspace:ro" ghcr.io/olegbilovus/lazyopenspec'
+```
+
+Verify a published image's SLSA provenance or build the image locally:
+
+```sh
+gh attestation verify oci://ghcr.io/olegbilovus/lazyopenspec:latest --owner olegbilovus
+podman build -t lazyopenspec:local .
+```
 
 ## What it shows
 
