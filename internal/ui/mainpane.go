@@ -10,6 +10,7 @@ import (
 	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
 
+	"src.rest/cat/lazyopenspec/internal/diffx"
 	"src.rest/cat/lazyopenspec/internal/gitx"
 	"src.rest/cat/lazyopenspec/internal/spec"
 )
@@ -143,6 +144,11 @@ func (m Model) mainInner() (w, h int) {
 func (m *Model) syncMain() tea.Cmd {
 	w, h := m.mainInner()
 	vpH := max(h-mainChromeRows, 0)
+
+	if entry, verIdx, ok := m.currentActivityVersion(); ok {
+		return m.syncMainActivity(entry, verIdx, w, vpH)
+	}
+
 	t := m.target()
 	tb, hasTab := m.currentTab(t)
 	dirty := m.git.Dirty[tb.path]
@@ -178,7 +184,7 @@ func (m *Model) syncMain() tea.Cmd {
 	case !hasTab:
 		content = m.theme.muted.Render("\n  No artifacts yet. Waiting for proposal.md…")
 	case m.diffMode:
-		content, selectable, cmd = m.diffContent(tb, dirty)
+		content, selectable, cmd = m.diffContent(tb, dirty, w)
 	default:
 		content = m.renderer.render(tb.path, tb.mod, tb.content, w, m.theme.glamourStyle())
 		selectable = true
@@ -190,7 +196,71 @@ func (m *Model) syncMain() tea.Cmd {
 	return cmd
 }
 
-func (m *Model) diffContent(tb tab, dirty string) (string, bool, tea.Cmd) {
+func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cmd {
+	ver := entry.versions[verIdx]
+	oldText, newText, badge, baseStamp := m.activityDiffTexts(entry, verIdx)
+
+	viewKey := fmt.Sprintf("act:%s|v%d|%t", entry.key, ver.num, m.diffMode)
+	contentKey := fmt.Sprintf("%s|%d|%d|%s|%dx%d|%t", viewKey, ver.time.UnixNano(), len(ver.content), baseStamp, w, vpH, m.theme.isDark)
+	if contentKey == m.mainKey && ver.content == m.rawContent && m.vp.Width() == w && m.vp.Height() == vpH {
+		return nil
+	}
+	if m.viewKey != "" {
+		m.scroll[m.viewKey] = m.vp.YOffset()
+	}
+	m.mainKey, m.viewKey, m.rawContent = contentKey, viewKey, ver.content
+	m.sel = selection{}
+
+	m.vp.SetWidth(w)
+	m.vp.SetHeight(vpH)
+
+	var content string
+	var selectable bool
+	if m.diffMode {
+		headerPath := entry.event.Rel
+		if headerPath == "" {
+			headerPath = entry.event.ID
+		}
+		u := diffx.Unified("before", headerPath, oldText, newText, 3)
+		if u == "" {
+			content = m.theme.muted.Render(fmt.Sprintf("\n  No differences (%s).", badge))
+		} else {
+			content = renderGitLabDiff(diffx.Parse(u), headerPath, badge, w, m.theme)
+			selectable = true
+		}
+	} else {
+		cachePath := fmt.Sprintf("act:%s:v%d", entry.key, ver.num)
+		content = m.renderer.render(cachePath, ver.time, ver.content, w, m.theme.glamourStyle())
+		selectable = true
+	}
+	m.docSelectable = selectable
+	m.docLines = strings.Split(content, "\n")
+	m.vp.SetContent(content)
+	m.vp.SetYOffset(m.scroll[viewKey])
+	return nil
+}
+
+// activityDiffTexts returns the old/new texts, badge label, and cache stamp
+// for diffing version verIdx of an Activity file entry. For v1 of a delta spec
+// targeting an existing main spec, the delta operations are projected onto the
+// main spec in memory so untouched requirements are not shown as deleted.
+func (m Model) activityDiffTexts(entry activityEntry, verIdx int) (oldText, newText, badge, stamp string) {
+	ver := entry.versions[verIdx]
+	if verIdx > 0 {
+		prev := entry.versions[verIdx-1]
+		return prev.content, ver.content, fmt.Sprintf("v%d → v%d", prev.num, ver.num), fmt.Sprintf("v%d:%d", prev.num, len(prev.content))
+	}
+	if capID, isDelta := deltaCapability(entry.event.Rel); isDelta && m.snap != nil {
+		if sp, found := m.snap.FindSpec(capID); found {
+			if projected, ok := spec.ApplyDelta(sp.Content, ver.content); ok {
+				return sp.Content, projected, fmt.Sprintf("vs specs/%s/spec.md", capID), fmt.Sprintf("spec:%s:%d:%d", capID, sp.ModTime.UnixNano(), len(sp.Content))
+			}
+		}
+	}
+	return "", ver.content, fmt.Sprintf("initial v%d", ver.num), "empty"
+}
+
+func (m *Model) diffContent(tb tab, dirty string, width int) (string, bool, tea.Cmd) {
 	if !m.git.IsRepo {
 		return m.theme.muted.Render("\n  Not a git repository; diff unavailable."), false, nil
 	}
@@ -217,11 +287,15 @@ func (m *Model) diffContent(tb tab, dirty string) (string, bool, tea.Cmd) {
 	case prev.err != nil:
 		return m.theme.remSt.Render("\n  git diff failed: " + prev.err.Error()), false, cmd
 	default:
-		return m.colorDiff(prev.text), true, cmd
+		return m.colorDiff(prev.text, m.relPath(tb.path), "HEAD", width), true, cmd
 	}
 }
 
-func (m Model) colorDiff(diff string) string {
+func (m Model) colorDiff(diff, headerPath, sourceBadge string, width int) string {
+	parsed := diffx.Parse(diff)
+	if len(parsed.Hunks) > 0 {
+		return renderGitLabDiff(parsed, headerPath, sourceBadge, width, m.theme)
+	}
 	t := m.theme
 	var sb strings.Builder
 	for line := range strings.SplitSeq(strings.TrimRight(diff, "\n"), "\n") {
@@ -377,7 +451,19 @@ func (m Model) tabBar(t target, w int) string {
 		parts = append(parts, part)
 	}
 	right := ""
-	if m.diffMode {
+	if entry, verIdx, ok := m.currentActivityVersion(); ok {
+		ver := entry.versions[verIdx]
+		if m.diffMode {
+			_, _, badge, _ := m.activityDiffTexts(entry, verIdx)
+			right = th.modSt.Render("[diff: "+badge+"]") + " "
+		} else {
+			label := fmt.Sprintf("[v%d of %d]", ver.num, len(entry.versions))
+			if verIdx == len(entry.versions)-1 {
+				label = fmt.Sprintf("[v%d of %d · latest]", ver.num, len(entry.versions))
+			}
+			right = th.renSt.Render(label) + " "
+		}
+	} else if m.diffMode {
 		right = th.modSt.Render("[diff vs HEAD]") + " "
 	}
 	return spread(m.tabWindow(parts, active, w-lipgloss.Width(right)-1), right, w)

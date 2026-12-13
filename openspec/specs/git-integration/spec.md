@@ -40,16 +40,16 @@ The viewer SHALL display dirty markers on list rows and file tabs for uncommitte
 - **THEN** the change row displays `M` while the individual tabs reflect each file's own status
 
 ### Requirement: Working-tree diff view against HEAD
-Pressing `d` SHALL toggle diff mode (`[diff vs HEAD]`) in the main pane for the active file tab. The viewer SHALL display syntax-colored `git diff HEAD` output for tracked files, diff untracked files (or files in repos with no commits) against `/dev/null`, and retain the previous diff while a refreshed diff loads so scroll position is preserved.
+When viewing an item from Specs, Changes, or Archive, pressing `d` SHALL toggle diff mode (`[diff vs HEAD]`) in the main pane for the active file tab. The viewer SHALL display `git diff HEAD` output rendered in GitLab MR style (header bar with stats, dual line numbers, tinted red/green row backgrounds, and inline word-level highlights), diff untracked files (or repos with no commits) against `/dev/null`, and retain the previous diff while a refreshed diff loads.
 
 #### Scenario: Diffing a modified tracked artifact
-- **WHEN** the user presses `d` while viewing a modified tracked `proposal.md`
-- **THEN** the main pane displays the colored unified diff against `HEAD`
+- **WHEN** the user presses `d` while viewing a modified tracked `proposal.md` from Changes or Specs
+- **THEN** the main pane displays the GitLab MR-styled unified diff against `HEAD`
 
 #### Scenario: Diffing an untracked artifact
-- **WHEN** the user presses `d` while viewing an untracked `design.md`
+- **WHEN** the user presses `d` while viewing an untracked `design.md` from Changes
 - **THEN** the main pane displays the full file contents as an added diff against `/dev/null`
 
 #### Scenario: Diffing a clean file
-- **WHEN** the user presses `d` while viewing a file with no uncommitted changes
+- **WHEN** the user presses `d` while viewing a file with no uncommitted changes from Specs or Changes
 - **THEN** the main pane displays a message indicating there are no uncommitted changes for that file

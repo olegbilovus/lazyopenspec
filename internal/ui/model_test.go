@@ -69,6 +69,7 @@ func TestSelectionFollowsIDAcrossReloads(t *testing.T) {
 	if got := m.selected[panelChanges]; got != "add-due-dates" {
 		t.Fatalf("selected %q", got)
 	}
+	beforeAct := len(m.activity)
 	// A change sorting before it appears; the cursor should stay on add-due-dates.
 	next := *m.snap
 	next.Changes = append([]spec.Change{{ID: "aaa-new", Name: "aaa-new"}}, next.Changes...)
@@ -76,8 +77,8 @@ func TestSelectionFollowsIDAcrossReloads(t *testing.T) {
 	if got := m.idAt(panelChanges, m.cursors[panelChanges]); got != "add-due-dates" {
 		t.Errorf("after reload cursor on %q, want add-due-dates", got)
 	}
-	if len(m.events) != 1 || m.events[0].ID != "aaa-new" {
-		t.Errorf("events = %+v", m.events)
+	if len(m.activity) != beforeAct+1 || m.activity[0].event.ID != "aaa-new" {
+		t.Errorf("activity = %+v", m.activity)
 	}
 }
 

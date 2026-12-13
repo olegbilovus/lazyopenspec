@@ -35,10 +35,8 @@ It only reads files. `git` is optional; without it you lose the uncommitted mark
 - **Specs**: the main specs with requirement counts. `Δ2` means two active changes have a delta against that spec;
   open the spec and press `]` to read them next to it.
 - **Archive**: archived changes, newest first.
-- **Activity**: new changes, added, edited, or removed files, task progress (`tasks 4/10 → 5/10`), requirement
-  count changes, and archives, newest first. `enter` jumps to the item.
-- **Main pane**: the selected file rendered as markdown, one tab per artifact. `d` switches to `git diff HEAD` for
-  that file, so you see what an agent changed since its last commit.
+- **Activity**: grouped file edits with in-memory version history (`v1..vN`), task progress (`tasks 4/10 → 5/10`), requirement count changes, and archives, newest first. Clicking or selecting a file expands its captured versions underneath; `enter` jumps to the item.
+- **Main pane**: the selected file rendered as markdown, one tab per artifact. `d` toggles a GitLab MR-style diff (`git diff HEAD` on Specs, Changes, and Archive; or in-memory version diff `v(N-1) → vN` / delta-vs-main-spec diff on Activity).
 
 A bright `●` means edited in the last 15 seconds and a dim one the last 2 minutes. `M` and `+` mark uncommitted and
 untracked files.
@@ -67,7 +65,7 @@ just their title if space is very tight. Tab between panels to open each one in 
 | `enter` / `l`, `esc` / `h` | focus the main pane, back to the list |
 | `J` `K`, `ctrl+d` `ctrl+u` | scroll the main pane from anywhere |
 | `[` `]` | previous / next file tab |
-| `d` | git diff against HEAD |
+| `d` | toggle diff (`git diff HEAD` on Specs/Changes; version diff on Activity) |
 | `f` | follow mode |
 | `s` | sort changes by name or by most recent edit |
 | `z` | zoom the main pane |

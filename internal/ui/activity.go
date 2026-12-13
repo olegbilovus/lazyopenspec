@@ -1,0 +1,325 @@
+package ui
+
+import (
+	"fmt"
+	"slices"
+	"sort"
+	"time"
+
+	"src.rest/cat/lazyopenspec/internal/spec"
+)
+
+const maxVersionsPerFile = 50
+
+// fileVersion is one captured in-memory snapshot of a file edited during a session.
+type fileVersion struct {
+	num     int
+	time    time.Time
+	content string
+	detail  string
+}
+
+// activityEntry is one top-level item in the Activity panel. File-level events
+// are grouped by file and hold captured versions (oldest-first); lifecycle
+// events (new change, archived, removed) have no versions.
+type activityEntry struct {
+	key      string
+	event    spec.Event
+	versions []fileVersion
+}
+
+// activityRow is one visible row in the flattened Activity list.
+type activityRow struct {
+	entryIdx   int
+	versionIdx int // -1 for parent row; >= 0 for child row (index into entry.versions)
+}
+
+// activityRowID uniquely identifies a parent or child row across reloads.
+type activityRowID struct {
+	key        string
+	versionNum int // 0 for parent row; > 0 for child version row
+}
+
+func activityFileKey(item spec.ItemKind, id, rel string) string {
+	return fmt.Sprintf("file:%d:%s:%s", item, id, rel)
+}
+
+func snapshotFileContent(snap *spec.Snapshot, item spec.ItemKind, id, rel string) (string, time.Time, bool) {
+	if snap == nil || rel == "" {
+		return "", time.Time{}, false
+	}
+	if item == spec.ItemSpec {
+		if sp, ok := snap.FindSpec(id); ok {
+			return sp.Content, sp.ModTime, true
+		}
+		return "", time.Time{}, false
+	}
+	if c, ok := snap.FindChange(id); ok {
+		for _, a := range c.Artifacts {
+			if a.Rel == rel {
+				return a.Content, a.ModTime, true
+			}
+		}
+	}
+	return "", time.Time{}, false
+}
+
+// seedActiveChanges populates Activity on initial load with all artifacts of
+// active (unarchived) changes as v1, ordered newest-first by ModTime, so users
+// can immediately read and diff them without waiting for a new edit.
+func (m *Model) seedActiveChanges(snap *spec.Snapshot) {
+	if snap == nil || len(m.activity) > 0 {
+		return
+	}
+	type item struct {
+		changeID string
+		art      spec.Artifact
+	}
+	var items []item
+	for _, c := range snap.Changes {
+		for _, a := range c.Artifacts {
+			items = append(items, item{changeID: c.ID, art: a})
+		}
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if !items[i].art.ModTime.Equal(items[j].art.ModTime) {
+			return items[i].art.ModTime.After(items[j].art.ModTime)
+		}
+		if items[i].changeID != items[j].changeID {
+			return items[i].changeID < items[j].changeID
+		}
+		return items[i].art.Rel < items[j].art.Rel
+	})
+	if len(items) > maxEvents {
+		items = items[:maxEvents]
+	}
+	m.activity = make([]activityEntry, 0, len(items))
+	for _, it := range items {
+		ev := spec.Event{
+			Time:   it.art.ModTime,
+			Kind:   spec.EventEdited,
+			Item:   spec.ItemChange,
+			ID:     it.changeID,
+			Rel:    it.art.Rel,
+			Detail: it.art.Rel,
+		}
+		m.activity = append(m.activity, activityEntry{
+			key:   activityFileKey(spec.ItemChange, it.changeID, it.art.Rel),
+			event: ev,
+			versions: []fileVersion{
+				{num: 1, time: it.art.ModTime, content: it.art.Content, detail: "initial"},
+			},
+		})
+	}
+}
+
+// recordActivity folds incoming diff events into grouped Activity entries,
+// capturing in-memory file versions and re-linking archived change entries.
+func (m *Model) recordActivity(prev, next *spec.Snapshot, events []spec.Event, anchor *activityRowID) bool {
+	relinked := false
+	for _, e := range events {
+		if e.Kind == spec.EventArchived && e.Item == spec.ItemArchive {
+			name := spec.ArchiveName(e.ID)
+			for i := range m.activity {
+				ev := &m.activity[i].event
+				if ev.Item == spec.ItemChange && ev.ID == name {
+					oldKey := m.activity[i].key
+					ev.Item = spec.ItemArchive
+					ev.ID = e.ID
+					if ev.Rel != "" {
+						newKey := activityFileKey(spec.ItemArchive, e.ID, ev.Rel)
+						m.activity[i].key = newKey
+						if m.expandedActivity == oldKey {
+							m.expandedActivity = newKey
+						}
+						if m.activeActivity.key == oldKey {
+							m.activeActivity.key = newKey
+						}
+						if anchor != nil && anchor.key == oldKey {
+							anchor.key = newKey
+						}
+					}
+					relinked = true
+				}
+			}
+		}
+	}
+
+	for _, e := range events {
+		if e.Rel != "" && e.Kind != spec.EventRemoved {
+			nextContent, _, hasNext := snapshotFileContent(next, e.Item, e.ID, e.Rel)
+			fk := activityFileKey(e.Item, e.ID, e.Rel)
+			idx := slices.IndexFunc(m.activity, func(a activityEntry) bool { return a.key == fk })
+			if idx < 0 {
+				entry := activityEntry{key: fk, event: e}
+				prevContent, prevMod, hasPrev := snapshotFileContent(prev, e.Item, e.ID, e.Rel)
+				switch {
+				case hasPrev && hasNext && prevContent != nextContent:
+					t0 := prevMod
+					if t0.IsZero() {
+						t0 = e.Time
+					}
+					entry.versions = []fileVersion{
+						{num: 1, time: t0, content: prevContent, detail: "before edit"},
+						{num: 2, time: e.Time, content: nextContent, detail: e.Detail},
+					}
+				case hasNext:
+					entry.versions = []fileVersion{
+						{num: 1, time: e.Time, content: nextContent, detail: e.Detail},
+					}
+				}
+				m.activity = append([]activityEntry{entry}, m.activity...)
+			} else {
+				entry := m.activity[idx]
+				entry.event = e
+				if hasNext {
+					n := len(entry.versions)
+					if n == 0 {
+						entry.versions = append(entry.versions, fileVersion{
+							num: 1, time: e.Time, content: nextContent, detail: e.Detail,
+						})
+					} else if entry.versions[n-1].content != nextContent {
+						nextNum := entry.versions[n-1].num + 1
+						entry.versions = append(entry.versions, fileVersion{
+							num: nextNum, time: e.Time, content: nextContent, detail: e.Detail,
+						})
+						if len(entry.versions) > maxVersionsPerFile {
+							entry.versions = entry.versions[len(entry.versions)-maxVersionsPerFile:]
+						}
+					} else {
+						entry.versions[n-1].time = e.Time
+						entry.versions[n-1].detail = e.Detail
+					}
+				}
+				m.activity = slices.Delete(m.activity, idx, idx+1)
+				m.activity = append([]activityEntry{entry}, m.activity...)
+			}
+			continue
+		}
+
+		m.activitySeq++
+		entry := activityEntry{
+			key:   fmt.Sprintf("ev:%d", m.activitySeq),
+			event: e,
+		}
+		m.activity = append([]activityEntry{entry}, m.activity...)
+	}
+
+	if len(m.activity) > maxEvents {
+		m.activity = m.activity[:maxEvents]
+	}
+	return relinked
+}
+
+// activityRows returns the flattened list of parent rows plus the expanded
+// entry's child version rows (newest-first: vN..v1).
+func (m Model) activityRows() []activityRow {
+	rows := make([]activityRow, 0, len(m.activity)+8)
+	for i, entry := range m.activity {
+		rows = append(rows, activityRow{entryIdx: i, versionIdx: -1})
+		if entry.key == m.expandedActivity && len(entry.versions) > 0 {
+			for v := len(entry.versions) - 1; v >= 0; v-- {
+				rows = append(rows, activityRow{entryIdx: i, versionIdx: v})
+			}
+		}
+	}
+	return rows
+}
+
+func (m Model) activityRowAt(i int) (activityRow, bool) {
+	rows := m.activityRows()
+	if i < 0 || i >= len(rows) {
+		return activityRow{}, false
+	}
+	return rows[i], true
+}
+
+func (m Model) activityRowIDAt(i int) activityRowID {
+	row, ok := m.activityRowAt(i)
+	if !ok {
+		return activityRowID{}
+	}
+	entry := m.activity[row.entryIdx]
+	if row.versionIdx < 0 {
+		return activityRowID{key: entry.key}
+	}
+	return activityRowID{key: entry.key, versionNum: entry.versions[row.versionIdx].num}
+}
+
+func (m Model) findActivityRow(id activityRowID) int {
+	if id.key == "" {
+		return -1
+	}
+	for i, row := range m.activityRows() {
+		entry := m.activity[row.entryIdx]
+		if entry.key != id.key {
+			continue
+		}
+		if id.versionNum == 0 && row.versionIdx < 0 {
+			return i
+		}
+		if id.versionNum > 0 && row.versionIdx >= 0 && entry.versions[row.versionIdx].num == id.versionNum {
+			return i
+		}
+	}
+	return -1
+}
+
+// activateActivityRow expands/collapses the selected Activity row, updates the
+// active historical version context, and previews the referenced item.
+func (m *Model) activateActivityRow(idx int) {
+	row, ok := m.activityRowAt(idx)
+	if !ok {
+		m.fromActivity = false
+		m.activeActivity = activityRowID{}
+		return
+	}
+	rowID := m.activityRowIDAt(idx)
+	entry := m.activity[row.entryIdx]
+
+	if row.versionIdx < 0 {
+		if len(entry.versions) > 0 {
+			m.expandedActivity = entry.key
+			latest := entry.versions[len(entry.versions)-1]
+			m.fromActivity = true
+			m.activeActivity = activityRowID{key: entry.key, versionNum: latest.num}
+		} else {
+			m.expandedActivity = ""
+			m.fromActivity = false
+			m.activeActivity = activityRowID{}
+		}
+		if newIdx := m.findActivityRow(rowID); newIdx >= 0 {
+			m.cursors[panelActivity] = newIdx
+		}
+	} else {
+		ver := entry.versions[row.versionIdx]
+		m.fromActivity = true
+		m.activeActivity = activityRowID{key: entry.key, versionNum: ver.num}
+	}
+
+	m.peekEvent(entry.event)
+	m.clampAll()
+}
+
+// currentActivityVersion returns the captured version currently driving the
+// main pane when viewing from Activity.
+func (m Model) currentActivityVersion() (activityEntry, int, bool) {
+	if !m.fromActivity || m.activeActivity.key == "" {
+		return activityEntry{}, -1, false
+	}
+	for _, entry := range m.activity {
+		if entry.key != m.activeActivity.key {
+			continue
+		}
+		if len(entry.versions) == 0 {
+			return activityEntry{}, -1, false
+		}
+		for i, v := range entry.versions {
+			if v.num == m.activeActivity.versionNum {
+				return entry, i, true
+			}
+		}
+		return entry, len(entry.versions) - 1, true
+	}
+	return activityEntry{}, -1, false
+}

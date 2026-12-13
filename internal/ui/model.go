@@ -2,6 +2,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -84,17 +85,21 @@ type Model struct {
 	showHelp      bool
 	portraitMode  PortraitMode
 
-	snap     *spec.Snapshot
-	fp       spec.Fingerprint
-	loading  bool
-	err      error
-	git      gitx.Status
-	gitAt    time.Time
-	gitBusy  bool         // a git read is in flight
-	gitAgain bool         // another read was requested while busy
-	events   []spec.Event // newest first
-	now      time.Time
-	lastSeen time.Time // time of the most recent event
+	snap             *spec.Snapshot
+	fp               spec.Fingerprint
+	loading          bool
+	err              error
+	git              gitx.Status
+	gitAt            time.Time
+	gitBusy          bool            // a git read is in flight
+	gitAgain         bool            // another read was requested while busy
+	activity         []activityEntry // newest first, grouped by file
+	activitySeq      int
+	expandedActivity string        // key of currently expanded Activity file entry
+	fromActivity     bool          // main pane is showing a captured Activity version
+	activeActivity   activityRowID // entry + version shown when fromActivity is true
+	now              time.Time
+	lastSeen         time.Time // time of the most recent event
 
 	vp            viewport.Model
 	tabs          map[string]string // target key -> selected tab key
@@ -263,36 +268,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // keeps each list's selection pinned to the same item ID.
 func (m *Model) applySnapshot(next *spec.Snapshot) []tea.Cmd {
 	prev := m.snap
+	wasTop := m.cursors[panelActivity] == 0 && m.offsets[panelActivity] == 0
+	prevActRow := m.activityRowIDAt(m.cursors[panelActivity])
+
 	m.snap = next
 	m.now = time.Now()
+	if prev == nil {
+		m.seedActiveChanges(next)
+	}
 	events := spec.Diff(prev, next, m.now)
-	relinked := false
-	for _, e := range events {
-		if e.Kind == spec.EventArchived && e.Item == spec.ItemArchive {
-			name := spec.ArchiveName(e.ID)
-			for i := range m.events {
-				if m.events[i].Item == spec.ItemChange && m.events[i].ID == name {
-					m.events[i].Item = spec.ItemArchive
-					m.events[i].ID = e.ID
-					relinked = true
-				}
-			}
-		}
-	}
-	for i := len(events) - 1; i >= 0; i-- {
-		m.events = append([]spec.Event{events[i]}, m.events...)
-	}
-	if len(m.events) > maxEvents {
-		m.events = m.events[:maxEvents]
-	}
+	relinked := m.recordActivity(prev, next, events, &prevActRow)
 	if len(events) > 0 {
 		m.lastSeen = m.now
 	}
-	if m.cursors[panelActivity] > 0 || m.offsets[panelActivity] > 0 {
-		// Keep a scrolled-back activity cursor on the same event; at the top
-		// it keeps tracking the newest one.
-		m.cursors[panelActivity] += len(events)
-		m.offsets[panelActivity] += len(events)
+	if !wasTop && prevActRow.key != "" {
+		if idx := m.findActivityRow(prevActRow); idx >= 0 {
+			m.cursors[panelActivity] = idx
+		}
 	}
 	for p := range panelID(numLists) {
 		if p == panelActivity {
@@ -306,9 +298,9 @@ func (m *Model) applySnapshot(next *spec.Snapshot) []tea.Cmd {
 		m.followEvent(events[len(events)-1])
 	}
 	m.clampAll()
-	if relinked && m.focus == panelActivity && !m.follow {
-		if i := m.cursors[panelActivity]; i < len(m.events) {
-			m.peekEvent(m.events[i])
+	if (relinked || len(events) > 0) && m.focus == panelActivity && !m.follow {
+		if m.cursors[panelActivity] < len(m.activityRows()) {
+			m.activateActivityRow(m.cursors[panelActivity])
 		}
 	}
 	return []tea.Cmd{m.refreshGit()}
@@ -329,6 +321,8 @@ func (m *Model) followEvent(e spec.Event) {
 	if i < 0 {
 		return
 	}
+	m.fromActivity = false
+	m.activeActivity = activityRowID{}
 	m.cursors[p] = i
 	m.selected[p] = e.ID
 	m.lastList = p
@@ -364,7 +358,7 @@ func (m Model) count(p panelID) int {
 	case panelArchive:
 		return len(m.snap.Archive)
 	case panelActivity:
-		return len(m.events)
+		return len(m.activityRows())
 	}
 	return 0
 }
@@ -382,8 +376,11 @@ func (m Model) idAt(p panelID, i int) string {
 	case panelArchive:
 		return m.snap.Archive[i].ID
 	case panelActivity:
-		e := m.events[i]
-		return e.Time.Format(time.RFC3339Nano) + e.ID + e.Detail
+		id := m.activityRowIDAt(i)
+		if id.key == "" {
+			return ""
+		}
+		return fmt.Sprintf("%s#%d", id.key, id.versionNum)
 	}
 	return ""
 }
@@ -440,8 +437,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.setFocus(panelMain)
 	case "enter", "l", "right":
 		if m.focus == panelActivity {
-			if i := m.cursors[panelActivity]; i < len(m.events) {
-				m.jumpTo(m.events[i])
+			if row, ok := m.activityRowAt(m.cursors[panelActivity]); ok {
+				m.jumpTo(m.activity[row.entryIdx].event)
 			}
 		} else if m.focus < numLists {
 			m.setFocus(panelMain)
@@ -450,11 +447,19 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		if m.sel.hasRange() || m.sel.dragging {
 			m.clearSelection()
 		} else if m.focus == panelMain {
-			m.setFocus(m.lastList)
+			if m.fromActivity {
+				m.setFocus(panelActivity)
+			} else {
+				m.setFocus(m.lastList)
+			}
 		}
 	case "h", "left":
 		if m.focus == panelMain {
-			m.setFocus(m.lastList)
+			if m.fromActivity {
+				m.setFocus(panelActivity)
+			} else {
+				m.setFocus(m.lastList)
+			}
 		}
 	case "j", "down":
 		m.scrollOrMove(1)
@@ -469,8 +474,12 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "K", "ctrl+u", "pgup":
 		m.vp.HalfPageUp()
 	case "]":
+		m.fromActivity = false
+		m.activeActivity = activityRowID{}
 		m.cycleTab(1)
 	case "[":
+		m.fromActivity = false
+		m.activeActivity = activityRowID{}
 		m.cycleTab(-1)
 	case "d":
 		m.diffMode = !m.diffMode
@@ -499,8 +508,12 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.loading = true
 		return tea.Batch(m.loadCmd(), m.refreshGit())
 	case "c":
-		m.events = nil
+		m.activity = nil
+		m.expandedActivity = ""
+		m.fromActivity = false
+		m.activeActivity = activityRowID{}
 		m.cursors[panelActivity] = 0
+		m.offsets[panelActivity] = 0
 		m.clampAll()
 	case "e":
 		return m.editCmd()
@@ -517,10 +530,12 @@ func (m *Model) setFocus(p panelID) {
 	defer m.clampAll() // squashed panel heights depend on focus
 	if p < numLists && p != panelActivity {
 		m.lastList = p
+		m.fromActivity = false
+		m.activeActivity = activityRowID{}
 	}
 	if p == panelActivity {
-		if i := m.cursors[panelActivity]; i < len(m.events) {
-			m.peekEvent(m.events[i])
+		if m.cursors[panelActivity] < len(m.activityRows()) {
+			m.activateActivityRow(m.cursors[panelActivity])
 		}
 	}
 }
@@ -542,12 +557,14 @@ func (m *Model) scrollOrMove(delta int) {
 	m.cursors[m.focus] += delta
 	m.clampAll()
 	if m.focus == panelActivity {
-		if i := m.cursors[panelActivity]; i < len(m.events) {
-			m.peekEvent(m.events[i])
+		if m.cursors[panelActivity] < len(m.activityRows()) {
+			m.activateActivityRow(m.cursors[panelActivity])
 		}
 		return
 	}
 	m.lastList = m.focus
+	m.fromActivity = false
+	m.activeActivity = activityRowID{}
 }
 
 func deltaCapability(rel string) (string, bool) {
@@ -642,6 +659,8 @@ func (m *Model) peekEvent(e spec.Event) bool {
 // jumpTo focuses the list containing an event's item.
 func (m *Model) jumpTo(e spec.Event) {
 	if m.peekEvent(e) {
+		m.fromActivity = false
+		m.activeActivity = activityRowID{}
 		m.focus = m.lastList
 	}
 }

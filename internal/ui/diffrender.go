@@ -1,0 +1,217 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"src.rest/cat/lazyopenspec/internal/diffx"
+)
+
+// renderGitLabDiff formats a parsed unified diff in a GitLab MR Changes style:
+// file header bar with +/- stats and source badge, dual old/new line numbers,
+// tinted full-width red/green row backgrounds, hunk bands, and word-level
+// inline highlights on paired modified lines.
+func renderGitLabDiff(parsed diffx.ParsedDiff, headerPath, sourceBadge string, width int, th theme) string {
+	if width <= 0 {
+		return ""
+	}
+	var out []string
+	out = append(out, renderDiffHeader(headerPath, sourceBadge, parsed.Added, parsed.Removed, width, th))
+	out = append(out, th.subtle.Render(strings.Repeat("─", width)))
+
+	showGutter := width >= 26
+	gutterW := 0
+	if showGutter {
+		gutterW = 12 // "1234 1234 │ "
+	}
+	signW := 2 // "+ ", "- ", "  "
+	contentW := max(width-gutterW-signW, 1)
+
+	for _, hunk := range parsed.Hunks {
+		out = append(out, renderFullWidth(th.diffHunkBar, " "+hunk.Header, width))
+
+		// Precompute inline word diffs for paired contiguous del/add runs.
+		spansByLine := pairWordDiffs(hunk.Lines)
+
+		for idx, l := range hunk.Lines {
+			var lineSt, wordSt, gutterSt lipgloss.Style
+			sign := "  "
+			switch l.Kind {
+			case diffx.KindAdd:
+				lineSt, wordSt, gutterSt = th.diffAddLine, th.diffAddInline, th.diffAddGutter
+				sign = "+ "
+			case diffx.KindDel:
+				lineSt, wordSt, gutterSt = th.diffDelLine, th.diffDelInline, th.diffDelGutter
+				sign = "- "
+			default:
+				lineSt = lipgloss.NewStyle().Foreground(th.text)
+				wordSt = lineSt
+				gutterSt = th.muted
+			}
+
+			spans := spansByLine[idx]
+			if spans == nil {
+				spans = []diffx.Span{{Text: l.Text}}
+			}
+			wrapped := wrapSpans(spans, contentW)
+			if len(wrapped) == 0 {
+				wrapped = [][]diffx.Span{{}}
+			}
+			for wIdx, rowSpans := range wrapped {
+				var sb strings.Builder
+				used := 0
+				if showGutter {
+					oldS, newS := "", ""
+					if wIdx == 0 {
+						if l.OldLine > 0 {
+							oldS = fmt.Sprintf("%4d", l.OldLine)
+						}
+						if l.NewLine > 0 {
+							newS = fmt.Sprintf("%4d", l.NewLine)
+						}
+					}
+					g := fmt.Sprintf("%4s %4s │ ", oldS, newS)
+					sb.WriteString(gutterSt.Render(g))
+					used += gutterW
+				}
+				if wIdx == 0 {
+					sb.WriteString(gutterSt.Render(sign))
+				} else {
+					sb.WriteString(gutterSt.Render("  "))
+				}
+				used += signW
+
+				for _, sp := range rowSpans {
+					if sp.Text == "" {
+						continue
+					}
+					st := lineSt
+					if sp.Changed {
+						st = wordSt
+					}
+					sb.WriteString(st.Render(sp.Text))
+					used += ansi.StringWidth(sp.Text)
+				}
+				if pad := width - used; pad > 0 {
+					sb.WriteString(lineSt.Render(strings.Repeat(" ", pad)))
+				}
+				out = append(out, ansi.Truncate(sb.String(), width, ""))
+			}
+		}
+	}
+	return strings.Join(out, "\n") + "\n"
+}
+
+func renderDiffHeader(path, badge string, added, removed, width int, th theme) string {
+	bg := th.diffHeaderBar
+	addSt := lipgloss.NewStyle().Background(th.diffHeaderBg).Foreground(th.added).Bold(true)
+	delSt := lipgloss.NewStyle().Background(th.diffHeaderBg).Foreground(th.removed).Bold(true)
+	mutedSt := lipgloss.NewStyle().Background(th.diffHeaderBg).Foreground(th.dim)
+	boldSt := lipgloss.NewStyle().Background(th.diffHeaderBg).Foreground(th.text).Bold(true)
+
+	stats := addSt.Render(fmt.Sprintf("+%d", added)) + bg.Render(" ") + delSt.Render(fmt.Sprintf("-%d", removed))
+	right := stats
+	if badge != "" {
+		right += bg.Render("  ") + mutedSt.Render("["+badge+"]")
+	}
+	right += bg.Render(" ")
+	rightW := lipgloss.Width(right)
+
+	availLeft := max(width-rightW-2, 0)
+	label := ansi.Truncate(path, availLeft, "…")
+	left := bg.Render(" ") + boldSt.Render(label)
+	leftW := lipgloss.Width(left)
+
+	gap := width - leftW - rightW
+	if gap < 1 {
+		// Ultra-narrow terminal: truncate combined line cleanly.
+		return ansi.Truncate(left+bg.Render(" ")+right, width, "")
+	}
+	return left + bg.Render(strings.Repeat(" ", gap)) + right
+}
+
+func renderFullWidth(st lipgloss.Style, text string, width int) string {
+	text = ansi.Truncate(text, width, "…")
+	if pad := width - ansi.StringWidth(text); pad > 0 {
+		text += strings.Repeat(" ", pad)
+	}
+	return st.Render(text)
+}
+
+// pairWordDiffs detects contiguous blocks of KindDel followed immediately by
+// KindAdd lines and computes inline word-diff spans for 1-to-1 pairs.
+func pairWordDiffs(lines []diffx.Line) [][]diffx.Span {
+	res := make([][]diffx.Span, len(lines))
+	i := 0
+	for i < len(lines) {
+		if lines[i].Kind != diffx.KindDel {
+			i++
+			continue
+		}
+		delStart := i
+		for i < len(lines) && lines[i].Kind == diffx.KindDel {
+			i++
+		}
+		delEnd := i
+		addStart := i
+		for i < len(lines) && lines[i].Kind == diffx.KindAdd {
+			i++
+		}
+		addEnd := i
+		pairs := min(delEnd-delStart, addEnd-addStart)
+		for k := range pairs {
+			dSpans, aSpans := diffx.WordDiff(lines[delStart+k].Text, lines[addStart+k].Text)
+			res[delStart+k] = dSpans
+			res[addStart+k] = aSpans
+		}
+	}
+	return res
+}
+
+// wrapSpans wraps styled text spans into display rows of at most width cells,
+// expanding tabs to 4 spaces so terminal widths match cell math.
+func wrapSpans(spans []diffx.Span, width int) [][]diffx.Span {
+	if width <= 0 {
+		return nil
+	}
+	var rows [][]diffx.Span
+	var cur []diffx.Span
+	col := 0
+
+	push := func(text string, changed bool) {
+		if text == "" {
+			return
+		}
+		if n := len(cur); n > 0 && cur[n-1].Changed == changed {
+			cur[n-1].Text += text
+		} else {
+			cur = append(cur, diffx.Span{Text: text, Changed: changed})
+		}
+	}
+
+	for _, sp := range spans {
+		text := strings.ReplaceAll(sp.Text, "\t", "    ")
+		for _, r := range text {
+			rs := string(r)
+			rw := ansi.StringWidth(rs)
+			if rw <= 0 {
+				push(rs, sp.Changed)
+				continue
+			}
+			if col+rw > width && col > 0 {
+				rows = append(rows, cur)
+				cur = nil
+				col = 0
+			}
+			push(rs, sp.Changed)
+			col += rw
+		}
+	}
+	if len(cur) > 0 || len(rows) == 0 {
+		rows = append(rows, cur)
+	}
+	return rows
+}

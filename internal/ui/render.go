@@ -118,7 +118,7 @@ func (m Model) renderFooter() string {
 			hints = append(hints, hint("esc", "back"))
 		}
 	case panelActivity:
-		hints = []string{hint("j/k", "move"), hint("enter", "jump"), hint("c", "clear"), hint("[ ]", "tab")}
+		hints = []string{hint("j/k", "move"), hint("d", "diff"), hint("enter", "jump"), hint("c", "clear")}
 	default:
 		hints = []string{hint("j/k", "move"), hint("enter", "read"), hint("[ ]", "tab"), hint("d", "diff"), hint("e", "edit")}
 		if m.focus == panelChanges {
@@ -144,7 +144,7 @@ func (m Model) helpText(w int) string {
 		{"esc / h", "back to list"},
 		{"J K / ctrl+d ctrl+u", "scroll main pane by half a page"},
 		{"[ ]", "previous / next file tab"},
-		{"d", "toggle git diff vs HEAD for the current file"},
+		{"d", "toggle diff (git diff on Specs/Changes; version diff on Activity)"},
 		{"e", "open the current file in $VISUAL / $EDITOR"},
 		{"y", "copy selected text in main pane"},
 		{"drag (main)", "select and auto-copy document text"},
@@ -288,7 +288,37 @@ func (m Model) renderRow(p panelID, i, w int, sel, active bool) string {
 		putLabeled(pt, w, 3, s.ID, nameSt, m.fileMark(s.Path), th.modSt, right)
 
 	case panelActivity:
-		e := m.events[i]
+		row, ok := m.activityRowAt(i)
+		if !ok {
+			return pt.String()
+		}
+		entry := m.activity[row.entryIdx]
+		if row.versionIdx >= 0 {
+			ver := entry.versions[row.versionIdx]
+			ts := th.muted
+			if m.now.Sub(ver.time) < freshWindow {
+				ts = th.freshSt
+			}
+			pt.put(th.subtle, "  ↳ ")
+			verLabel := fmt.Sprintf("v%-2d", ver.num)
+			verSt := th.title
+			if !active {
+				verSt = th.renSt
+			}
+			pt.put(verSt, verLabel+" ")
+			pt.put(ts, ver.time.Format("15:04:05")+" ")
+			detail := ver.detail
+			if row.versionIdx == len(entry.versions)-1 {
+				if detail != "" {
+					detail += " · latest"
+				} else {
+					detail = "latest"
+				}
+			}
+			pt.put(th.muted, detail)
+			break
+		}
+		e := entry.event
 		ts := th.muted
 		if m.now.Sub(e.Time) < freshWindow {
 			ts = th.freshSt
@@ -302,7 +332,19 @@ func (m Model) renderRow(p panelID, i, w int, sel, active bool) string {
 			id = spec.ArchiveName(id)
 		}
 		pt.put(nameSt, fmt.Sprintf("%-*s", idW, ansi.Truncate(id, idW, "…"))+" ")
-		pt.put(th.muted, e.Detail)
+		detail := e.Detail
+		if n := len(entry.versions); n > 0 {
+			arrow := "▸"
+			if entry.key == m.expandedActivity {
+				arrow = "▾"
+			}
+			badge := fmt.Sprintf(" (%d) %s", n, arrow)
+			detailW := max(w-1-9-2-idW-1-lipgloss.Width(badge), 0)
+			pt.put(th.muted, ansi.Truncate(detail, detailW, "…"))
+			pt.put(th.renSt, badge)
+		} else {
+			pt.put(th.muted, detail)
+		}
 	}
 	return pt.String()
 }
