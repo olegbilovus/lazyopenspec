@@ -164,9 +164,12 @@ lazyopenspec /tmp/lazyopenspec-demo --follow  # in another pane
 ## Development
 
 ```sh
-make check   # gofmt, go vet, staticcheck, tests with -race
-make build   # bin/lazyopenspec
-make demo    # re-record docs/media/demo.gif with vhs
+gofmt -l .                                              # check formatting
+go vet ./...                                            # static analysis
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...  # lint
+go test -race ./...                                     # unit tests
+go build -trimpath -o bin/lazyopenspec .                # build binary
+vhs demo/demo.tape                                      # re-record docs/media/demo.gif
 ```
 
 ## License

@@ -1,6 +1,10 @@
 #!/bin/sh
-# CI for src.rest: make check (gofmt, go vet, staticcheck, go test -race) and
-# make build, the same steps as the GitHub workflow's check job.
+# CI for src.rest: gofmt, go vet, staticcheck, go test -race, and go build,
+# matching the GitHub Actions CI check job.
 set -eu
-make check
-make build
+out="$(gofmt -l .)"
+if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
+go vet ./...
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+go test -race ./...
+go build -trimpath -o bin/lazyopenspec .

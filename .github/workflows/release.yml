@@ -27,7 +27,7 @@ on:
         required: false
         type: string
       run_checks:
-        description: "Run make check (format, vet, staticcheck, race tests) before building"
+        description: "Run format, vet, staticcheck, and race tests before building"
         type: boolean
         default: true
       build_linux_amd64:
@@ -193,7 +193,13 @@ jobs:
 
       - name: Check
         if: needs.resolve.outputs.run_checks == 'true'
-        run: make check
+        run: |
+          set -euo pipefail
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
+          go vet ./...
+          go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+          go test -race ./...
 
       - name: Cross-compile binaries
         env:

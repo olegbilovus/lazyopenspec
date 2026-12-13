@@ -16,10 +16,10 @@ rules:
   specs:
     - Specify user-visible behavior and contracts (CLI flags, parsing parity, keybindings, layout rules) rather than internal Go structs or styling helpers.
   tasks:
-    - Include unit tests covering new parsing, diffing, or UI model behavior and a final verification task running `go test -race ./...` (or `make check`).
+    - Include unit tests covering new parsing, diffing, or UI model behavior and a final verification task running `go test -race ./...`.
 
 operations:
   apply:
     guidance:
-      - Run `make check` (or `gofmt`, `go vet`, and `go test -race ./...`) before considering implementation complete.
+      - Run `gofmt`, `go vet ./...`, and `go test -race ./...` before considering implementation complete.
       - Keep parser behavior aligned with `docs/openspec-format.md` and fixture parity tests.
