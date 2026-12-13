@@ -77,7 +77,7 @@ just their title if space is very tight. Tab between panels to open each one in 
 | `?` | help |
 | `q` | quit |
 
-The mouse wheel scrolls the pane under the pointer, clicking selects a row, and dragging inside the main pane selects and copies document text (`esc` clears the selection).
+The mouse wheel scrolls the pane under the pointer (or cycles tabs when hovering the tab bar), clicking selects rows or file/delta tabs and header chips, and dragging inside the main pane selects and copies document text (`esc` clears the selection).
 
 ## How it works
 

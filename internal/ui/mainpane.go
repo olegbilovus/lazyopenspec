@@ -358,6 +358,65 @@ func (m Model) renderMain(r rect) string {
 	return box(m.theme, title, footer, body, r.w, r.h, focused)
 }
 
+// headerHit is one clickable display-column region [x0, x1) on row 3 or row 4
+// of the main pane header, relative to g.main.x + 1.
+type headerHit struct {
+	x0, x1    int
+	tabKey    string // direct tab key to select
+	delta     int    // -1 / +1 for overflow arrows ‹ / ›
+	cycleSpec bool   // true for '✓ specs' chip: open first or cycle next delta tab
+}
+
+func (m Model) changeHeaderRow3(c spec.Change, w int) (string, []headerHit) {
+	th := m.theme
+	chip := func(label string, ok bool) string {
+		if ok {
+			return th.addSt.Render("✓ " + label)
+		}
+		return th.subtle.Render("○ " + label)
+	}
+	type chipDef struct {
+		label     string
+		ok        bool
+		tabKey    string
+		cycleSpec bool
+	}
+	defs := []chipDef{
+		{"proposal", c.Has(spec.KindProposal), "proposal.md", false},
+		{"design", c.Has(spec.KindDesign), "design.md", false},
+		{"specs", c.Has(spec.KindDelta), "", true},
+		{"tasks", c.Has(spec.KindTasks), "tasks.md", false},
+	}
+
+	var parts []string
+	var hits []headerHit
+	col := 1 // leading space
+	for i, d := range defs {
+		rendered := chip(d.label, d.ok)
+		pw := lipgloss.Width(rendered)
+		if d.ok && col < w {
+			hits = append(hits, headerHit{
+				x0:        col,
+				x1:        min(col+pw, w),
+				tabKey:    d.tabKey,
+				cycleSpec: d.cycleSpec,
+			})
+		}
+		parts = append(parts, rendered)
+		col += pw
+		if i < len(defs)-1 {
+			col += 2 // "  " separator
+		}
+	}
+	if c.Tasks.Total > 0 {
+		parts = append(parts, m.progressBar(c.Tasks, 12)+" "+m.taskCount(c.Tasks))
+	}
+	if d := c.Deltas; d.Total() > 0 {
+		parts = append(parts, m.deltaSummary(d))
+	}
+	return " " + strings.Join(parts, "  "), hits
+}
+
 func (m Model) changeHeader(c spec.Change, w int) []string {
 	th := m.theme
 	right := ""
@@ -380,27 +439,43 @@ func (m Model) changeHeader(c spec.Change, w int) []string {
 		summary = "(no proposal yet)"
 	}
 	line2 := " " + th.muted.Render(summary)
-
-	chip := func(label string, ok bool) string {
-		if ok {
-			return th.addSt.Render("✓ " + label)
-		}
-		return th.subtle.Render("○ " + label)
-	}
-	parts := []string{
-		chip("proposal", c.Has(spec.KindProposal)),
-		chip("design", c.Has(spec.KindDesign)),
-		chip("specs", c.Has(spec.KindDelta)),
-		chip("tasks", c.Has(spec.KindTasks)),
-	}
-	if c.Tasks.Total > 0 {
-		parts = append(parts, m.progressBar(c.Tasks, 12)+" "+m.taskCount(c.Tasks))
-	}
-	if d := c.Deltas; d.Total() > 0 {
-		parts = append(parts, m.deltaSummary(d))
-	}
-	line3 := " " + strings.Join(parts, "  ")
+	line3, _ := m.changeHeaderRow3(c, w)
 	return []string{line1, line2, line3}
+}
+
+func (m Model) specHeaderRow3(s spec.Spec, w int) (string, []headerHit) {
+	th := m.theme
+	stats := fmt.Sprintf("%d requirements  %d scenarios", s.Requirements, s.Scenarios)
+	line3 := " " + th.muted.Render(stats)
+	var hits []headerHit
+	if pending := m.pendingDeltas(s.ID); len(pending) > 0 {
+		prefix := "  " + th.modSt.Render("Δ pending: ")
+		col := lipgloss.Width(line3) + lipgloss.Width(prefix)
+		var sb strings.Builder
+		sb.WriteString(line3)
+		sb.WriteString(prefix)
+		for i, p := range pending {
+			if i > 0 {
+				sep := th.modSt.Render(", ")
+				sb.WriteString(sep)
+				col += lipgloss.Width(sep)
+			}
+			id := strings.TrimPrefix(p.label, "Δ ")
+			rendered := th.modSt.Render(id)
+			pw := lipgloss.Width(rendered)
+			if col < w {
+				hits = append(hits, headerHit{
+					x0:     col,
+					x1:     min(col+pw, w),
+					tabKey: p.key,
+				})
+			}
+			sb.WriteString(rendered)
+			col += pw
+		}
+		line3 = sb.String()
+	}
+	return line3, hits
 }
 
 func (m Model) specHeader(s spec.Spec, w int) []string {
@@ -415,19 +490,11 @@ func (m Model) specHeader(s spec.Spec, w int) []string {
 		purpose = "(no purpose)"
 	}
 	line2 := " " + th.muted.Render(purpose)
-	stats := fmt.Sprintf("%d requirements  %d scenarios", s.Requirements, s.Scenarios)
-	line3 := " " + th.muted.Render(stats)
-	if pending := m.pendingDeltas(s.ID); len(pending) > 0 {
-		ids := make([]string, len(pending))
-		for i, p := range pending {
-			ids[i] = strings.TrimPrefix(p.label, "Δ ")
-		}
-		line3 += "  " + th.modSt.Render("Δ pending: "+strings.Join(ids, ", "))
-	}
+	line3, _ := m.specHeaderRow3(s, w)
 	return []string{line1, line2, line3}
 }
 
-func (m Model) tabBar(t target, w int) string {
+func (m Model) tabBarLayout(t target, w int) (string, []headerHit) {
 	th := m.theme
 	tabs := m.tabsFor(t)
 	cur, _ := m.currentTab(t)
@@ -466,12 +533,50 @@ func (m Model) tabBar(t target, w int) string {
 	} else if m.diffMode {
 		right = th.modSt.Render("[diff vs HEAD]") + " "
 	}
-	return spread(m.tabWindow(parts, active, w-lipgloss.Width(right)-1), right, w)
+	maxW := max(w-lipgloss.Width(right)-1, 0)
+	left, lo, hi := m.tabWindowRange(parts, active, maxW)
+
+	var hits []headerHit
+	if len(parts) > 0 && maxW > 0 {
+		col := 1 // leading space
+		if lo > 0 {
+			hits = append(hits, headerHit{x0: 0, x1: min(col+2, maxW), delta: -1})
+			col += 2 // "‹ "
+		}
+		for i := lo; i < hi; i++ {
+			pw := lipgloss.Width(parts[i])
+			if col < maxW {
+				hits = append(hits, headerHit{
+					x0:     col,
+					x1:     min(col+pw, maxW),
+					tabKey: tabs[i].key,
+				})
+			}
+			col += pw
+			if i < hi-1 {
+				col += 3 // " │ "
+			}
+		}
+		if hi < len(parts) && col < maxW {
+			hits = append(hits, headerHit{x0: col, x1: min(col+2, maxW), delta: 1})
+		}
+	}
+	return spread(left, right, w), hits
+}
+
+func (m Model) tabBar(t target, w int) string {
+	rendered, _ := m.tabBarLayout(t, w)
+	return rendered
 }
 
 // tabWindow joins as many tabs as fit in w cells, always including the active
 // one, and marks tabs hidden off either edge with an arrow.
 func (m Model) tabWindow(parts []string, active, w int) string {
+	s, _, _ := m.tabWindowRange(parts, active, w)
+	return s
+}
+
+func (m Model) tabWindowRange(parts []string, active, w int) (string, int, int) {
 	sep := m.theme.subtle.Render(" │ ")
 	join := func(lo, hi int) string {
 		s := " "
@@ -485,7 +590,7 @@ func (m Model) tabWindow(parts []string, active, w int) string {
 		return s
 	}
 	if len(parts) == 0 {
-		return " "
+		return " ", 0, 0
 	}
 	lo, hi := active, active+1
 	for grew := true; grew; {
@@ -497,7 +602,77 @@ func (m Model) tabWindow(parts []string, active, w int) string {
 			lo, grew = lo-1, true
 		}
 	}
-	return join(lo, hi)
+	return join(lo, hi), lo, hi
+}
+
+// selectSpecDeltaTab opens the first delta spec tab on t, or cycles to the next
+// delta spec tab when already viewing one.
+func (m *Model) selectSpecDeltaTab(t target) bool {
+	if !t.ok || t.panel == panelSpecs {
+		return false
+	}
+	var deltas []tab
+	for _, tb := range m.tabsFor(t) {
+		if _, isDelta := deltaCapability(tb.key); isDelta {
+			deltas = append(deltas, tb)
+		}
+	}
+	if len(deltas) == 0 {
+		return false
+	}
+	cur, _ := m.currentTab(t)
+	next := deltas[0].key
+	for i, d := range deltas {
+		if d.key == cur.key {
+			next = deltas[(i+1)%len(deltas)].key
+			break
+		}
+	}
+	m.tabs[t.key()] = next
+	return true
+}
+
+// clickMainHeader handles a left-click on row 3 (status chips / pending deltas)
+// or row 4 (file/delta tabs and overflow arrows) of the main pane header.
+func (m *Model) clickMainHeader(headerRow, relX int) bool {
+	t := m.target()
+	if !t.ok || relX < 0 {
+		return false
+	}
+	w, _ := m.mainInner()
+	if w <= 0 || relX >= w {
+		return false
+	}
+	var hits []headerHit
+	switch headerRow {
+	case 3:
+		if t.panel == panelSpecs {
+			_, hits = m.specHeaderRow3(t.spec, w)
+		} else {
+			_, hits = m.changeHeaderRow3(t.change, w)
+		}
+	case 4:
+		_, hits = m.tabBarLayout(t, w)
+	default:
+		return false
+	}
+	for _, h := range hits {
+		if relX < h.x0 || relX >= h.x1 {
+			continue
+		}
+		m.fromActivity = false
+		m.activeActivity = activityRowID{}
+		switch {
+		case h.tabKey != "":
+			m.tabs[t.key()] = h.tabKey
+		case h.cycleSpec:
+			m.selectSpecDeltaTab(t)
+		case h.delta != 0:
+			m.cycleTab(h.delta)
+		}
+		return true
+	}
+	return false
 }
 
 func (m Model) gitMark(path string) string {

@@ -680,6 +680,12 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
 		return
 	}
 	g := m.geometry()
+	if !m.sel.dragging && g.main.contains(mouse.X, mouse.Y) && mouse.Y == g.main.y+4 {
+		m.fromActivity = false
+		m.activeActivity = activityRowID{}
+		m.cycleTab(delta)
+		return
+	}
 	if g.main.contains(mouse.X, mouse.Y) || m.sel.dragging {
 		if delta > 0 {
 			m.vp.ScrollDown(scrollStep)
@@ -716,6 +722,10 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 	if g.main.contains(mouse.X, mouse.Y) {
 		m.clearSelection()
 		m.setFocus(panelMain)
+		if headerRow := mouse.Y - g.main.y; headerRow == 3 || headerRow == 4 {
+			m.clickMainHeader(headerRow, mouse.X-(g.main.x+1))
+			return
+		}
 		vp := m.mainViewportRect()
 		if vp.contains(mouse.X, mouse.Y) && m.docSelectable && len(m.docLines) > 0 {
 			pos := m.screenToDocPos(mouse.X, mouse.Y)
