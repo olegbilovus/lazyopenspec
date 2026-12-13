@@ -28,7 +28,7 @@ permissions:
 jobs:
   docker:
     name: Build & publish GHCR image
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     concurrency:
       group: release-docker-${{ inputs.tag }}

@@ -32,7 +32,7 @@ concurrency:
 jobs:
   check:
     name: Format, vet, lint, test (ubuntu-24.04)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Check out source
@@ -57,7 +57,7 @@ jobs:
 
   cross-build:
     name: Cross-compile release targets
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - name: Check out source
@@ -76,7 +76,7 @@ jobs:
 
   security:
     name: Security scan and SBOM
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Check out source
