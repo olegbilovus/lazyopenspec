@@ -89,7 +89,14 @@ func (m Model) renderHeaderWithPill() (string, int, int) {
 		appPart += " " + pill
 	}
 	pathPart := th.bold.Render(tildePath(shown))
-	left := []string{appPart, pathPart}
+	left := []string{appPart}
+	// Errors come first so a long path or narrow terminal never hides them.
+	if m.snap != nil {
+		if n := m.snap.ErrorCount(); n > 0 {
+			left = append(left, th.remSt.Render("✗ "+plural(n, "error")))
+		}
+	}
+	left = append(left, pathPart)
 	if m.git.Branch != "" {
 		branch := " " + m.git.Branch
 		if n := len(m.git.Dirty); n > 0 {
@@ -101,7 +108,7 @@ func (m Model) renderHeaderWithPill() (string, int, int) {
 		active, done := 0, 0
 		for _, c := range m.snap.Changes {
 			active++
-			if c.Tasks.Complete() {
+			if c.Tasks.Complete() && !m.snap.ChangeHasErrors(c.ID) {
 				done++
 			}
 		}
@@ -150,6 +157,9 @@ func (m Model) renderFooter() string {
 	switch m.focus {
 	case panelMain:
 		hints = []string{hint("j/k", "scroll"), hint("[ ]", "tab"), hint("d", "diff")}
+		if m.onProblemsTab() {
+			hints = []string{hint("j/k", "select"), hint("enter", "open file"), hint("[ ]", "tab")}
+		}
 		if m.fromActivity && m.diffMode {
 			if m.diffTotal {
 				hints = append(hints, hint("D", "step"))
@@ -260,7 +270,11 @@ func (m Model) helpLines() []string {
 	legend3 := "  " + th.muted.Render("Changes:  ") +
 		th.muted.Render("P D S T = proposal, design, spec deltas, tasks   ") +
 		th.modSt.Render("ΔN") + th.muted.Render(" pending deltas")
-	for _, leg := range []string{legend1, legend2, legend3} {
+	legend4 := "  " + th.muted.Render("Problems: ") +
+		th.remSt.Render("✗ N") + th.muted.Render(" validation problems (click to open the Problems tab)   ") +
+		th.remSt.Render("✗") + th.muted.Render(" error   ") +
+		th.modSt.Render("!") + th.muted.Render(" warning")
+	for _, leg := range []string{legend1, legend2, legend3, legend4} {
 		if innerW > 4 && ansi.StringWidth(leg) > innerW {
 			wrapped := strings.Split(ansi.Wordwrap(leg, innerW-2, ""), "\n")
 			for i, wl := range wrapped {
@@ -471,12 +485,12 @@ func (m Model) renderRow(p panelID, i, w int, sel, active bool) string {
 			}
 		}
 		pt.put(m.freshStyle(c.ModTime), m.freshDot(c.ModTime))
-		putLabeled(pt, w, used, label, nameSt, m.dirMark(c.Dir), m.dirMarkStyle(c.Dir), m.changeRowRight(c, w))
+		putLabeled(pt, w, used, label, nameSt, m.dirMark(c.Dir), m.dirMarkStyle(c.Dir), m.changeListRight(p, c, w))
 
 	case panelSpecs:
 		s := m.snap.Specs[i]
 		pt.put(m.freshStyle(s.ModTime), m.freshDot(s.ModTime))
-		var right segments
+		right := m.problemSegments(m.snap.ProblemsFor(spec.SubjectSpec, s.ID))
 		if pending := len(m.pendingDeltas(s.ID)); pending > 0 {
 			right = append(right, segment{th.modSt, fmt.Sprintf("Δ%d ", pending)})
 		}

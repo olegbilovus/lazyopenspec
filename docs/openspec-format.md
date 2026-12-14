@@ -266,6 +266,38 @@ So `add-workspace-invites` (no proposal.md) appears in `list --json` but not in 
 inherent: any change before its specs exist fails validation. `add-workspace-invites` is not validated at all (no proposal.md).
 All 4 main specs and the other 3 changes pass.
 
+### 8.1 Viewer-side validation (lazyopenspec) and CLI 2.4.1 differences
+
+lazyopenspec reports problems itself (`internal/spec/validate.go`), without running the CLI. The rules below were checked against
+**OpenSpec CLI 2.4.1** using a scratch repository; `internal/spec/validate_oracle_test.go` re-checks them against whatever CLI is
+installed (skipped when there is none). Where 2.4.1 differs from the 1.4.1 notes above, 2.4.1 wins:
+
+| Check | CLI 2.4.1 | Viewer level |
+|---|---|---|
+| ADDED/MODIFIED/main-spec requirement lacks `SHALL`/`MUST` | WARNING, whole upper-case word in delta **and** main specs (`SHALLOW`, `shall` do not count) | warning |
+| requirement has no text | ERROR | error |
+| requirement has no `####` scenario | ERROR | error |
+| delta file with no delta section, or a section with no entries | ERROR | error |
+| duplicate name in a section; name in clashing sections; MODIFIED using a renamed old name; RENAMED TO collides with ADDED | ERROR | error |
+| RENAMED FROM without TO (or TO without FROM) | ERROR | error |
+| MODIFIED / RENAMED FROM not found in the main spec; ADDED / RENAMED TO already exists | `INFO` "Archive would refuse this delta" | **error** (archive fails) |
+| REMOVED not found | nothing (harmless); error only for a case/spacing near-miss | error for near-miss only |
+| MODIFIED block omits scenarios the main spec still has | ERROR | error |
+| delta targets a capability with no main spec | MODIFIED/RENAMED refused at archive; ADDED and REMOVED allowed | error for MODIFIED/RENAMED |
+| main spec: missing/empty `## Purpose`, missing `## Requirements`, no requirements | ERROR | error |
+| main spec: requirement or delta header outside `## Requirements` | ERROR | error |
+| Purpose under 50 characters, or a `TBD`/"Update Purpose after archive" placeholder | WARNING | warning |
+
+Intentional differences (lifecycle-aware reporting):
+
+- A change with no deltas yet is **not** a problem. The CLI errors with "Change must have at least one delta", which would make every
+  change look broken while it is being drafted. Missing proposal, design, tasks, or specs are never problems; the header chips show them.
+- An empty (whitespace-only) proposal, design, tasks, delta, or main spec file is a **warning** and skips the other checks on that
+  file, since a file mid-write looks empty. The CLI treats an empty main spec as an error and ignores an empty design.
+- Archived changes are not validated, and `proposal.md` contents (for example the length of `## Why`) are not checked.
+- Apply-time failures are errors even though the CLI says `INFO`, because the level reflects consequence: archive will fail, so such a
+  change is not counted as ready to archive.
+
 ## 9. JSON output shapes (trimmed)
 
 `openspec list --json` (only `changes`; `{"changes": []}` when empty):

@@ -41,6 +41,17 @@ This document tracks all user-facing features, bug fixes, and infrastructure imp
 
 ---
 
+## Validation Problems (`✗ N` chip, Problems tab)
+
+- **Live validation without the CLI:** Active changes and main specs are checked in-process on every reload, using only the files already read, so problems show up while agents are still writing. Archived changes are not validated.
+- **Lifecycle-aware:** Only files that exist are checked. A change with just a proposal, or no deltas yet, has no problems; missing artifacts keep showing as `○` chips instead. An empty file is a warning and skips other checks, since it may be mid-write.
+- **CLI-parity rules (verified against OpenSpec CLI 2.4.1):** requirement without text or scenario, missing `SHALL`/`MUST` (warning), duplicate or clashing delta entries, unpaired `RENAMED` lines, main-spec structure, short or `TBD` Purpose (warning), plus the checks `openspec archive` would fail on: `MODIFIED`/`RENAMED` names not in the main spec, `ADDED` names that already exist, `MODIFIED` blocks that drop existing scenarios, and `MODIFIED`/`RENAMED` against a new capability. See [openspec-format.md](openspec-format.md#81-viewer-side-validation-lazyopenspec-and-cli-241-differences).
+- **Where it shows:** a clickable `✗ N` chip on the change and main-spec header (red when any problem is an error, yellow for warnings only), `✗N` / `!N` markers on Changes and Specs list rows, a `Problems` tab at the end of the tab bar, a total `✗ N errors` in the top header, and "ready to archive" now counts only changes with all tasks done **and** no errors.
+- **Problems tab:** `j`/`k`/`g`/`G` move the selection, `enter` or a left-click opens the file the problem is about (no scroll-to-line yet). Long messages wrap rather than truncate.
+- **Read-only, no new keys or flags.** The `openspec` CLI is used only as a test oracle (`go test` skips the comparison when it is not installed).
+
+---
+
 ## Interactive Navigation, Text Selection & Editor Safety
 
 - **Document viewport drag-selection & clipboard copy:**

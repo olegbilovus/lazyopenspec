@@ -41,6 +41,8 @@ type tab struct {
 	path    string
 	mod     time.Time
 	content string
+
+	problems bool
 }
 
 func (m Model) target() target {
@@ -89,13 +91,18 @@ func (m Model) tabsFor(t target) []tab {
 	if !t.ok {
 		return nil
 	}
+	var tabs []tab
 	if t.panel == panelSpecs {
-		tabs := []tab{{key: "spec.md", label: "spec.md", path: t.spec.Path, mod: t.spec.ModTime, content: t.spec.Content}}
-		return append(tabs, m.pendingDeltas(t.spec.ID)...)
+		tabs = append([]tab{{key: "spec.md", label: "spec.md", path: t.spec.Path, mod: t.spec.ModTime, content: t.spec.Content}},
+			m.pendingDeltas(t.spec.ID)...)
+	} else {
+		tabs = make([]tab, 0, len(t.change.Artifacts)+1)
+		for _, a := range t.change.Artifacts {
+			tabs = append(tabs, tab{key: a.Rel, label: a.Label(), path: a.Path, mod: a.ModTime, content: a.Content})
+		}
 	}
-	tabs := make([]tab, 0, len(t.change.Artifacts))
-	for _, a := range t.change.Artifacts {
-		tabs = append(tabs, tab{key: a.Rel, label: a.Label(), path: a.Path, mod: a.ModTime, content: a.Content})
+	if ps := m.problemsFor(t); len(ps) > 0 {
+		tabs = append(tabs, problemsTab(ps))
 	}
 	return tabs
 }
@@ -158,7 +165,7 @@ func (m *Model) syncMain() tea.Cmd {
 	if m.snap != nil {
 		state = fmt.Sprint(m.snap.Exists)
 	}
-	contentKey := fmt.Sprintf("%s|%d|%s|%dx%d|%s|%t|%s", viewKey, tb.mod.UnixNano(), dirty, w, vpH, m.theme.name, m.theme.isDark, state)
+	contentKey := fmt.Sprintf("%s|%d|%s|%dx%d|%s|%t|%s|%d", viewKey, tb.mod.UnixNano(), dirty, w, vpH, m.theme.name, m.theme.isDark, state, m.problemCursor)
 	if contentKey == m.mainKey && tb.content == m.rawContent && m.vp.Width() == w && m.vp.Height() == vpH {
 		return nil
 	}
@@ -184,6 +191,8 @@ func (m *Model) syncMain() tea.Cmd {
 		content = m.theme.muted.Render("\n  Nothing selected.")
 	case !hasTab:
 		content = m.theme.muted.Render("\n  No artifacts yet. Waiting for proposal.md…")
+	case tb.problems:
+		content = m.renderProblems(t, m.problemsFor(t), w)
 	case m.diffMode:
 		content, rows, selectable, cmd = m.diffContent(tb, dirty, w)
 	default:
@@ -452,6 +461,17 @@ func (m Model) changeHeaderRow3(c spec.Change, w int) (string, []headerHit) {
 	if d := c.Deltas; d.Total() > 0 {
 		parts = append(parts, m.deltaSummary(d))
 	}
+	if ps := m.problemsFor(target{panel: panelChanges, change: c, ok: !c.Archived}); len(ps) > 0 {
+		chip := m.problemChip(ps)
+		for _, p := range parts[len(defs):] {
+			col += 2 + lipgloss.Width(p)
+		}
+		col += 2
+		if col < w {
+			hits = append(hits, headerHit{x0: col, x1: min(col+lipgloss.Width(chip), w), tabKey: problemsTabKey})
+		}
+		parts = append(parts, chip)
+	}
 	return " " + strings.Join(parts, "  "), hits
 }
 
@@ -512,6 +532,14 @@ func (m Model) specHeaderRow3(s spec.Spec, w int) (string, []headerHit) {
 			col += pw
 		}
 		line3 = sb.String()
+	}
+	if ps := m.problemsFor(target{panel: panelSpecs, spec: s, ok: true}); len(ps) > 0 {
+		chip := m.problemChip(ps)
+		col := lipgloss.Width(line3) + 2
+		if col < w {
+			hits = append(hits, headerHit{x0: col, x1: min(col+lipgloss.Width(chip), w), tabKey: problemsTabKey})
+		}
+		line3 += "  " + chip
 	}
 	return line3, hits
 }

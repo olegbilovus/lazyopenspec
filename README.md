@@ -101,6 +101,7 @@ podman build -t lazyopenspec:local .
 - **Specs (`[2]`)**: main specs with requirement counts. `Δ2` means two active changes have deltas targeting that spec; open the spec and press `]` (or click a pending change name in the header) to read them side by side.
 - **Archive (`[3]`)**: archived changes, newest first.
 - **Activity (`[4]`)**: grouped file edits with in-memory version history (`v1..vN`), task progress (`tasks 4/10 → 5/10`), requirement count changes, and archives, newest first. Selecting or clicking a file expands its captured versions underneath; `enter` jumps to the item (including automatically re-linked archived changes).
+- **Problems**: a red or yellow `✗ N` chip in a change or spec header, plus a `Problems` tab, list validation problems in files that exist (same rules as `openspec validate`, plus what `openspec archive` would refuse). `j`/`k` select a row and `enter` or a click opens its file. Changes with errors are not counted as "ready to archive". Nothing is reported for work that is merely incomplete, such as a change with only a proposal.
 - **Main pane (`[0]`)**: the selected file rendered as markdown, one tab per artifact. `d` toggles a GitLab MR-style diff (`git diff HEAD` on Specs, Changes, and Archive; or in-memory version diff on Activity, with `D` toggling Step vs Total/semantic delta diff).
 
 A bright `●` marks files edited in the last 15 seconds and a dim `●` the last 2 minutes. `M` and `+` mark uncommitted and untracked files. When 2+ sessions are open, the header shows a clickable `[active/total]` (or `[active/total · +N new]`) badge.
@@ -148,7 +149,7 @@ Matches lazygit's `portraitMode`: in tall, narrow panes (84 columns or fewer and
 | `q` / `ctrl+c` | quit |
 
 **Mouse:**
-- **Left-click** selects panels/rows, switches file/delta tabs or `‹`/`›` overflow arrows, jumps via header status chips (`✓ proposal`, `✓ specs`, etc.) and `Δ pending:` links, toggles Activity `[diff: ...]`, or opens the Session Switcher via the header `[active/total]` badge.
+- **Left-click** selects panels/rows, switches file/delta tabs or `‹`/`›` overflow arrows, jumps via header status chips (`✓ proposal`, `✓ specs`, `✗ N`, etc.) and `Δ pending:` links, toggles Activity `[diff: ...]`, or opens the Session Switcher via the header `[active/total]` badge.
 - **Left-click & drag** inside the main pane viewport highlights and auto-copies plain text (`esc` clears the selection).
 - **Mouse wheel** scrolls the pane under the pointer, or cycles tabs when hovering the tab bar.
 
