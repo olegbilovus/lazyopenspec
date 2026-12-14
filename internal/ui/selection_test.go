@@ -79,10 +79,10 @@ func TestExtractAndApplySelection(t *testing.T) {
 
 	t.Run("single line styled markdown", func(t *testing.T) {
 		sel := selection{active: true, anchor: docPos{0, 2}, head: docPos{0, 6}}
-		if got := extractSelection(lines, sel); got != "Hello" {
+		if got := extractSelection(lines, nil, sel); got != "Hello" {
 			t.Errorf("extract = %q, want %q", got, "Hello")
 		}
-		rendered := applySelection(lines, sel, th.docSel)
+		rendered := applySelection(lines, nil, sel, th.docSel)
 		gotLines := strings.Split(rendered, "\n")
 		if ansi.Strip(gotLines[0]) != ansi.Strip(lines[0]) {
 			t.Errorf("highlighted text changed: %q vs %q", ansi.Strip(gotLines[0]), ansi.Strip(lines[0]))
@@ -95,7 +95,7 @@ func TestExtractAndApplySelection(t *testing.T) {
 	t.Run("multi-line with diff and trailing padding trimmed", func(t *testing.T) {
 		sel := selection{active: true, anchor: docPos{0, 8}, head: docPos{1, 14}}
 		want := "world\n  +added → line"
-		if got := extractSelection(lines, sel); got != want {
+		if got := extractSelection(lines, nil, sel); got != want {
 			t.Errorf("extract = %q, want %q", got, want)
 		}
 	})
@@ -103,7 +103,7 @@ func TestExtractAndApplySelection(t *testing.T) {
 	t.Run("backward drag matches forward drag", func(t *testing.T) {
 		fwd := selection{active: true, anchor: docPos{0, 2}, head: docPos{1, 7}}
 		bwd := selection{active: true, anchor: docPos{1, 7}, head: docPos{0, 2}}
-		if a, b := extractSelection(lines, fwd), extractSelection(lines, bwd); a != b {
+		if a, b := extractSelection(lines, nil, fwd), extractSelection(lines, nil, bwd); a != b {
 			t.Errorf("forward %q != backward %q", a, b)
 		}
 	})
@@ -111,10 +111,10 @@ func TestExtractAndApplySelection(t *testing.T) {
 	t.Run("wide unicode characters", func(t *testing.T) {
 		// "  日本語 test": cols 0..1 spaces, 2..3 日, 4..5 本, 6..7 語, 8 space, 9..12 test
 		sel := selection{active: true, anchor: docPos{2, 2}, head: docPos{2, 7}}
-		if got := extractSelection(lines, sel); got != "日本語" {
+		if got := extractSelection(lines, nil, sel); got != "日本語" {
 			t.Errorf("wide extract = %q, want %q", got, "日本語")
 		}
-		rendered := applySelection(lines, sel, th.docSel)
+		rendered := applySelection(lines, nil, sel, th.docSel)
 		gotLines := strings.Split(rendered, "\n")
 		if ansi.StringWidth(gotLines[2]) != ansi.StringWidth(lines[2]) {
 			t.Errorf("wide width changed: %d vs %d", ansi.StringWidth(gotLines[2]), ansi.StringWidth(lines[2]))

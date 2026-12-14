@@ -889,7 +889,9 @@ func (m *Model) handleRelease(msg tea.MouseReleaseMsg) tea.Cmd {
 	if !m.showHelp && len(m.docLines) > 0 {
 		m.sel.head = m.screenToDocPos(mouse.X, mouse.Y)
 	}
-	if !m.sel.hasRange() {
+	if m.selectedText() == "" {
+		// Nothing copyable under the drag (a plain click, or a drag that only
+		// covered gutter, chrome, or blank cells): leave no invisible selection.
 		m.clearSelection()
 		return nil
 	}
@@ -897,8 +899,13 @@ func (m *Model) handleRelease(msg tea.MouseReleaseMsg) tea.Cmd {
 	return m.copySelection()
 }
 
+// selectedText returns the plain text the active selection would copy.
+func (m Model) selectedText() string {
+	return extractSelection(m.docLines, m.docRows, m.sel)
+}
+
 func (m *Model) copySelection() tea.Cmd {
-	text := extractSelection(m.docLines, m.sel)
+	text := m.selectedText()
 	if text == "" {
 		return nil
 	}
@@ -932,7 +939,7 @@ func (m *Model) clearSelection() {
 
 func (m *Model) refreshViewportSelection() {
 	yoff := m.vp.YOffset()
-	m.vp.SetContent(applySelection(m.docLines, m.sel, m.theme.docSel))
+	m.vp.SetContent(applySelection(m.docLines, m.docRows, m.sel, m.theme.docSel))
 	m.vp.SetYOffset(yoff)
 }
 

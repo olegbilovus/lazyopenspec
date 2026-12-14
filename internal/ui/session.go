@@ -70,6 +70,7 @@ type sessionState struct {
 	viewKey       string            // target/tab/mode shown in vp, for scroll memory
 	rawContent    string            // raw tab content last rendered into vp
 	docLines      []string          // unhighlighted rendered lines currently in vp
+	docRows       []rowMeta         // per-line selection metadata for docLines; nil unless vp shows a rendered diff
 	docSelectable bool              // whether vp currently shows selectable doc content
 	sel           selection         // active mouse drag selection in vp
 	diffs         map[string]diffMsg

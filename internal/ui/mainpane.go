@@ -172,6 +172,7 @@ func (m *Model) syncMain() tea.Cmd {
 	m.vp.SetHeight(vpH)
 
 	var content string
+	var rows []rowMeta
 	var selectable bool
 	var cmd tea.Cmd
 	switch {
@@ -184,13 +185,14 @@ func (m *Model) syncMain() tea.Cmd {
 	case !hasTab:
 		content = m.theme.muted.Render("\n  No artifacts yet. Waiting for proposal.md…")
 	case m.diffMode:
-		content, selectable, cmd = m.diffContent(tb, dirty, w)
+		content, rows, selectable, cmd = m.diffContent(tb, dirty, w)
 	default:
 		content = m.renderer.render(tb.path, tb.mod, tb.content, w, m.theme.glamourStyle())
 		selectable = true
 	}
 	m.docSelectable = selectable
 	m.docLines = strings.Split(content, "\n")
+	m.docRows = rows
 	m.vp.SetContent(content)
 	m.vp.SetYOffset(m.scroll[viewKey])
 	return cmd
@@ -215,6 +217,7 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 	m.vp.SetHeight(vpH)
 
 	var content string
+	var rows []rowMeta
 	var selectable bool
 	if m.diffMode {
 		headerPath := entry.event.Rel
@@ -225,7 +228,7 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 		if u == "" {
 			content = m.theme.muted.Render(fmt.Sprintf("\n  No differences (%s).", badge))
 		} else {
-			content = renderGitLabDiff(diffx.Parse(u), headerPath, badge, w, m.theme)
+			content, rows = renderGitLabDiff(diffx.Parse(u), headerPath, badge, w, m.theme)
 			selectable = true
 		}
 	} else {
@@ -235,6 +238,7 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 	}
 	m.docSelectable = selectable
 	m.docLines = strings.Split(content, "\n")
+	m.docRows = rows
 	m.vp.SetContent(content)
 	m.vp.SetYOffset(m.scroll[viewKey])
 	return nil
@@ -285,12 +289,15 @@ func (m Model) activityDiffTexts(entry activityEntry, verIdx int) (oldText, newT
 	return "", ver.content, fmt.Sprintf("initial v%d", ver.num), "empty"
 }
 
-func (m *Model) diffContent(tb tab, dirty string, width int) (string, bool, tea.Cmd) {
+// diffContent returns the rendered git diff for tb, the per-line selection
+// metadata for it (nil unless the GitLab-style renderer produced the text),
+// whether the content is selectable, and any command needed to load the diff.
+func (m *Model) diffContent(tb tab, dirty string, width int) (string, []rowMeta, bool, tea.Cmd) {
 	if !m.git.IsRepo {
-		return m.theme.muted.Render("\n  Not a git repository; diff unavailable."), false, nil
+		return m.theme.muted.Render("\n  Not a git repository; diff unavailable."), nil, false, nil
 	}
 	if dirty == "" {
-		return m.theme.muted.Render("\n  No uncommitted changes to " + m.relPath(tb.path) + "."), false, nil
+		return m.theme.muted.Render("\n  No uncommitted changes to " + m.relPath(tb.path) + "."), nil, false, nil
 	}
 	key := fmt.Sprintf("%s|%d|%s", tb.path, tb.mod.UnixNano(), dirty)
 	prev, havePrev := m.diffs[tb.path]
@@ -309,15 +316,19 @@ func (m *Model) diffContent(tb tab, dirty string, width int) (string, bool, tea.
 	case !havePrev:
 		// Nothing to show yet. A stale diff for the same file is better than a
 		// placeholder: it keeps the scroll position while the new one loads.
-		return m.theme.muted.Render("\n  Loading diff…"), false, cmd
+		return m.theme.muted.Render("\n  Loading diff…"), nil, false, cmd
 	case prev.err != nil:
-		return m.theme.remSt.Render("\n  git diff failed: " + prev.err.Error()), false, cmd
+		return m.theme.remSt.Render("\n  git diff failed: " + prev.err.Error()), nil, false, cmd
 	default:
-		return m.colorDiff(prev.text, m.relPath(tb.path), "HEAD", width), true, cmd
+		content, rows := m.colorDiff(prev.text, m.relPath(tb.path), "HEAD", width)
+		return content, rows, true, cmd
 	}
 }
 
-func (m Model) colorDiff(diff, headerPath, sourceBadge string, width int) string {
+// colorDiff renders a raw unified diff. When it parses into hunks it uses the
+// GitLab-style renderer and returns its selection metadata; otherwise it prints
+// the raw lines (no gutter, so no metadata is needed).
+func (m Model) colorDiff(diff, headerPath, sourceBadge string, width int) (string, []rowMeta) {
 	parsed := diffx.Parse(diff)
 	if len(parsed.Hunks) > 0 {
 		return renderGitLabDiff(parsed, headerPath, sourceBadge, width, m.theme)
@@ -341,7 +352,7 @@ func (m Model) colorDiff(diff, headerPath, sourceBadge string, width int) string
 		sb.WriteString(line)
 		sb.WriteString("\n")
 	}
-	return sb.String()
+	return sb.String(), nil
 }
 
 func (m Model) relPath(path string) string {

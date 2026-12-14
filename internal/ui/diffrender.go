@@ -10,17 +10,44 @@ import (
 	"github.com/olegbilovus/lazyopenspec/internal/diffx"
 )
 
+// rowMeta describes one rendered row of a document so mouse selection can tell
+// real content from decoration. The zero value is an ordinary content row whose
+// text starts at column 0, which is what markdown and plain text rows use.
+type rowMeta struct {
+	chrome bool // decoration only (header bar, divider, hunk bar): never selectable
+	start  int  // first display column of selectable text (gutter and sign are left of it)
+	cont   bool // soft-wrap continuation of the previous row's source line
+}
+
+// rowAt returns the metadata for row i, or the zero value when rows is nil or
+// shorter than the document.
+func rowAt(rows []rowMeta, i int) rowMeta {
+	if i >= 0 && i < len(rows) {
+		return rows[i]
+	}
+	return rowMeta{}
+}
+
 // renderGitLabDiff formats a parsed unified diff in a GitLab MR Changes style:
 // file header bar with +/- stats and source badge, dual old/new line numbers,
 // tinted full-width red/green row backgrounds, hunk bands, and word-level
 // inline highlights on paired modified lines.
-func renderGitLabDiff(parsed diffx.ParsedDiff, headerPath, sourceBadge string, width int, th theme) string {
+//
+// Besides the rendered text it returns one rowMeta per line of that text
+// (including the empty line after the final newline), so selection can skip
+// the chrome rows and the gutter/sign columns.
+func renderGitLabDiff(parsed diffx.ParsedDiff, headerPath, sourceBadge string, width int, th theme) (string, []rowMeta) {
 	if width <= 0 {
-		return ""
+		return "", nil
 	}
 	var out []string
-	out = append(out, renderDiffHeader(headerPath, sourceBadge, parsed.Added, parsed.Removed, width, th))
-	out = append(out, th.subtle.Render(strings.Repeat("─", width)))
+	var rows []rowMeta
+	emit := func(line string, rm rowMeta) {
+		out = append(out, line)
+		rows = append(rows, rm)
+	}
+	emit(renderDiffHeader(headerPath, sourceBadge, parsed.Added, parsed.Removed, width, th), rowMeta{chrome: true})
+	emit(th.subtle.Render(strings.Repeat("─", width)), rowMeta{chrome: true})
 
 	showGutter := width >= 26
 	gutterW := 0
@@ -31,7 +58,7 @@ func renderGitLabDiff(parsed diffx.ParsedDiff, headerPath, sourceBadge string, w
 	contentW := max(width-gutterW-signW, 1)
 
 	for _, hunk := range parsed.Hunks {
-		out = append(out, renderFullWidth(th.diffHunkBar, " "+hunk.Header, width))
+		emit(renderFullWidth(th.diffHunkBar, " "+hunk.Header, width), rowMeta{chrome: true})
 
 		// Precompute inline word diffs for paired contiguous del/add runs.
 		spansByLine := pairWordDiffs(hunk.Lines)
@@ -98,11 +125,13 @@ func renderGitLabDiff(parsed diffx.ParsedDiff, headerPath, sourceBadge string, w
 				if pad := width - used; pad > 0 {
 					sb.WriteString(lineSt.Render(strings.Repeat(" ", pad)))
 				}
-				out = append(out, ansi.Truncate(sb.String(), width, ""))
+				emit(ansi.Truncate(sb.String(), width, ""), rowMeta{start: gutterW + signW, cont: wIdx > 0})
 			}
 		}
 	}
-	return strings.Join(out, "\n") + "\n"
+	// The trailing newline yields one more (empty) line when the text is split.
+	rows = append(rows, rowMeta{chrome: true})
+	return strings.Join(out, "\n") + "\n", rows
 }
 
 func renderDiffHeader(path, badge string, added, removed, width int, th theme) string {

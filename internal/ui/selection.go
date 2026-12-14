@@ -63,8 +63,10 @@ func (s selection) lineRange(lineIdx, lineW int) (c0, c1 int) {
 }
 
 // applySelection returns lines joined with "\n" with the selected column ranges
-// styled using st. The input slice is not mutated.
-func applySelection(lines []string, sel selection, st lipgloss.Style) string {
+// styled using st. The input slice is not mutated. rows may be nil; otherwise
+// chrome rows are never styled and each row's styled range starts no earlier
+// than its first selectable column.
+func applySelection(lines []string, rows []rowMeta, sel selection, st lipgloss.Style) string {
 	if !sel.hasRange() || len(lines) == 0 {
 		return strings.Join(lines, "\n")
 	}
@@ -74,9 +76,14 @@ func applySelection(lines []string, sel selection, st lipgloss.Style) string {
 	out := make([]string, len(lines))
 	copy(out, lines)
 	for i := lo; i <= hi; i++ {
+		rm := rowAt(rows, i)
+		if rm.chrome {
+			continue
+		}
 		line := lines[i]
 		lw := ansi.StringWidth(line)
 		c0, c1 := sel.lineRange(i, lw)
+		c0 = max(c0, rm.start)
 		if c1 <= c0 {
 			continue
 		}
@@ -89,8 +96,11 @@ func applySelection(lines []string, sel selection, st lipgloss.Style) string {
 }
 
 // extractSelection returns the plain text (ANSI stripped, trailing spaces
-// trimmed per line) covered by sel across lines.
-func extractSelection(lines []string, sel selection) string {
+// trimmed per line) covered by sel across lines. rows may be nil; otherwise
+// chrome rows contribute nothing, each row's text starts no earlier than its
+// first selectable column, and soft-wrap continuation rows are joined to the
+// row before them without a newline.
+func extractSelection(lines []string, rows []rowMeta, sel selection) string {
 	if !sel.hasRange() || len(lines) == 0 {
 		return ""
 	}
@@ -101,15 +111,33 @@ func extractSelection(lines []string, sel selection) string {
 	lo := clamp(start.line, 0, len(lines)-1)
 	hi := clamp(end.line, 0, len(lines)-1)
 	parts := make([]string, 0, hi-lo+1)
+	prev := -1 // index of the last row whose text went into parts
 	for i := lo; i <= hi; i++ {
+		rm := rowAt(rows, i)
+		if rm.chrome {
+			continue
+		}
 		plain := ansi.Strip(lines[i])
 		lw := ansi.StringWidth(plain)
 		c0, c1 := sel.lineRange(i, lw)
+		c0 = max(c0, rm.start)
+		if rm.start > 0 && c1 <= c0 {
+			// Only gutter or sign cells of a diff row were covered.
+			continue
+		}
 		piece := ""
 		if c1 > c0 {
 			piece = ansi.Cut(plain, c0, c1)
 		}
-		parts = append(parts, strings.TrimRight(piece, " "))
+		if rm.cont && prev == i-1 && len(parts) > 0 {
+			parts[len(parts)-1] += piece
+		} else {
+			parts = append(parts, piece)
+		}
+		prev = i
+	}
+	for i := range parts {
+		parts[i] = strings.TrimRight(parts[i], " ")
 	}
 	return strings.Join(parts, "\n")
 }
