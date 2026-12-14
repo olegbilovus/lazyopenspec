@@ -135,6 +135,42 @@ type Snapshot struct {
 	Archive []Change
 	Specs   []Spec
 	Config  string // path to config.yaml or project.md, if any
+
+	// Problems are the validation findings for active changes and main specs,
+	// ordered by subject, then errors before warnings, then file and line.
+	Problems []Problem
+}
+
+// ProblemsFor returns the problems recorded for one change or spec.
+func (s *Snapshot) ProblemsFor(kind SubjectKind, id string) []Problem {
+	var out []Problem
+	for _, p := range s.Problems {
+		if p.Subject == kind && p.ID == id {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// ErrorCount is the number of error-level problems across all subjects.
+func (s *Snapshot) ErrorCount() int {
+	n := 0
+	for _, p := range s.Problems {
+		if p.Level == LevelError {
+			n++
+		}
+	}
+	return n
+}
+
+// ChangeHasErrors reports whether an active change has any error-level problem.
+func (s *Snapshot) ChangeHasErrors(id string) bool {
+	for _, p := range s.Problems {
+		if p.Subject == SubjectChange && p.ID == id && p.Level == LevelError {
+			return true
+		}
+	}
+	return false
 }
 
 // FindChange looks up an active or archived change by ID.

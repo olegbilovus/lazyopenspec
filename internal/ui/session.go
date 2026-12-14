@@ -75,6 +75,12 @@ type sessionState struct {
 	sel           selection         // active mouse drag selection in vp
 	diffs         map[string]diffMsg
 	diffReq       map[string]bool
+
+	problemCursor int            // selected row in the Problems tab
+	problemFor    string         // target key problemCursor belongs to
+	problemList   []spec.Problem // problems drawn in the Problems tab
+	problemRows   []int          // document line -> index in problemList, -1 for none
+	problemFirst  []int          // index in problemList -> first document line
 }
 
 func newSessionState(id int, target SessionTarget, follow bool, now time.Time) *sessionState {

@@ -507,6 +507,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			}
 		} else if m.focus < numLists {
 			m.setFocus(panelMain)
+		} else if key == "enter" && m.onProblemsTab() {
+			m.openProblem(m.problemCursor)
 		}
 	case "esc":
 		if m.err != nil {
@@ -618,6 +620,10 @@ func (m *Model) setFocus(p panelID) {
 
 func (m *Model) scrollOrMove(delta int) {
 	if m.focus == panelMain {
+		if m.onProblemsTab() {
+			m.moveProblemCursor(delta)
+			return
+		}
 		switch {
 		case delta <= -1<<20:
 			m.vp.GotoTop()
@@ -832,6 +838,10 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 			return
 		}
 		vp := m.mainViewportRect()
+		if vp.contains(mouse.X, mouse.Y) && m.onProblemsTab() {
+			m.clickProblemRow(mouse.Y)
+			return
+		}
 		if vp.contains(mouse.X, mouse.Y) && m.docSelectable && len(m.docLines) > 0 {
 			pos := m.screenToDocPos(mouse.X, mouse.Y)
 			m.sel = selection{dragging: true, active: true, anchor: pos, head: pos}
@@ -973,7 +983,7 @@ func (m *Model) editCmd() tea.Cmd {
 	}
 	t := m.target()
 	tab, ok := m.currentTab(t)
-	if !ok {
+	if !ok || tab.path == "" {
 		return nil
 	}
 	args := append(fields, tab.path)

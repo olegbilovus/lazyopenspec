@@ -115,6 +115,7 @@ func Load(root string) (*Snapshot, error) {
 		}
 		return a.ID > b.ID
 	})
+	s.Problems = Validate(s)
 	return s, nil
 }
 
