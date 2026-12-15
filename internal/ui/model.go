@@ -32,12 +32,11 @@ const (
 var panelTitles = [numLists]string{"Changes", "Specs", "Archive", "Activity"}
 
 const (
-	maxEvents     = 500
-	gitEvery      = 5 * time.Second
-	freshWindow   = 15 * time.Second
-	warmWindow    = 2 * time.Minute
-	scrollStep    = 3
-	defaultPollMs = 400
+	maxEvents   = 500
+	gitEvery    = 5 * time.Second
+	freshWindow = 15 * time.Second
+	warmWindow  = 2 * time.Minute
+	scrollStep  = 3
 )
 
 // Options configure the UI.
@@ -45,20 +44,18 @@ type Options struct {
 	Root     string          // repository root, symlinks resolved (used when Sessions is empty)
 	Display  string          // root as the user typed it, for the header
 	Sessions []SessionTarget // initial directory sessions; falls back to Root/Display
-	Interval time.Duration
+	Interval time.Duration   // positive for a fixed cadence, zero for adaptive polling
 	Follow   bool
 	Portrait PortraitMode // stack panels above the main pane: auto, always, never
 	Theme    string       // color theme name (default: "default")
 }
 
 type (
-	pollMsg    time.Time
-	scannedMsg struct {
+	pollMsg      time.Time
+	burstPollMsg struct{ sessionID int }
+	loadedMsg    struct {
 		sessionID int
-		fp        spec.Fingerprint
-	}
-	loadedMsg struct {
-		sessionID int
+		startedAt time.Time
 		snap      *spec.Snapshot
 		err       error
 	}
@@ -82,10 +79,12 @@ type (
 type Model struct {
 	*sessionState
 
-	opts      Options
-	theme     theme
-	themeName string
-	isDark    bool
+	opts         Options
+	adaptivePoll bool
+	probeSlot    chan struct{}
+	theme        theme
+	themeName    string
+	isDark       bool
 
 	width, height int
 	zoom          bool
@@ -123,8 +122,9 @@ type Model struct {
 
 // New constructs the root model.
 func New(opts Options) Model {
-	if opts.Interval <= 0 {
-		opts.Interval = defaultPollMs * time.Millisecond
+	adaptive := opts.Interval <= 0
+	if adaptive {
+		opts.Interval = DefaultPollInterval
 	}
 	now := time.Now()
 	targets := opts.Sessions
@@ -145,6 +145,8 @@ func New(opts Options) Model {
 	return Model{
 		sessionState:    sessions[0],
 		opts:            opts,
+		adaptivePoll:    adaptive,
+		probeSlot:       make(chan struct{}, 1),
 		theme:           newThemeByName(themeName, true),
 		themeName:       themeName,
 		isDark:          true,
@@ -165,24 +167,26 @@ func New(opts Options) Model {
 func (m Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{tea.RequestBackgroundColor, m.pollCmd()}
 	for _, s := range m.sessions {
-		s.scanning = true
-		cmds = append(cmds, m.scanCmd(s), m.refreshGitFor(s))
+		cmds = append(cmds, m.loadCmd(s, false), m.refreshGitFor(s))
 	}
 	return tea.Batch(cmds...)
 }
 
-func (m Model) scanCmd(s *sessionState) tea.Cmd {
-	id := s.id
-	dir := filepath.Join(s.root, spec.DirName)
-	return func() tea.Msg { return scannedMsg{sessionID: id, fp: spec.Scan(dir)} }
-}
-
-func (m Model) loadCmd(s *sessionState) tea.Cmd {
-	id := s.id
-	root := s.root
+func (m Model) loadCmd(s *sessionState, force bool) tea.Cmd {
+	if s.scanning {
+		s.reloadPending = s.reloadPending || force
+		return nil
+	}
+	s.scanning = true
+	s.loading = force || s.snap == nil
+	id, root, previous := s.id, s.root, s.snap
+	if force || s.loadFailed {
+		previous = nil
+	}
 	return func() tea.Msg {
-		snap, err := spec.Load(root)
-		return loadedMsg{sessionID: id, snap: snap, err: err}
+		started := time.Now()
+		snap, err := spec.Refresh(root, previous)
+		return loadedMsg{sessionID: id, startedAt: started, snap: snap, err: err}
 	}
 }
 
@@ -202,10 +206,6 @@ func (m *Model) refreshGitFor(s *sessionState) tea.Cmd {
 		status, worktrees := gitx.ReadRepository(root, dir, discover)
 		return gitMsg{sessionID: id, status: status, worktrees: worktrees}
 	}
-}
-
-func (m Model) pollCmd() tea.Cmd {
-	return tea.Tick(m.opts.Interval, func(t time.Time) tea.Msg { return pollMsg(t) })
 }
 
 // Update handles messages.
@@ -229,18 +229,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			s.mainKey = "" // re-render markdown with the new polarity
 		}
 
-	case scannedMsg:
-		// The fingerprint is only recorded when a load starts, so edits that
-		// land while a load is in flight are caught by the next scan.
-		if s := m.sessionByID(msg.sessionID); s != nil {
-			s.scanning = false
-			if !s.loading && (s.fp == nil || len(s.fp.Changed(msg.fp)) > 0) {
-				s.fp = msg.fp
-				s.loading = true
-				cmds = append(cmds, m.loadCmd(s))
-			}
-		}
-
 	case pollMsg:
 		m.now = time.Time(msg)
 		if !m.copyUntil.IsZero() && !m.now.Before(m.copyUntil) {
@@ -248,24 +236,47 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.copyUntil = time.Time{}
 		}
 		for _, s := range m.sessions {
-			if !s.scanning {
-				s.scanning = true
-				cmds = append(cmds, m.scanCmd(s))
+			if !s.burstScheduled {
+				cmds = append(cmds, m.loadCmd(s, false))
 			}
 			if m.now.Sub(s.gitAt) >= gitEvery {
 				cmds = append(cmds, m.refreshGitFor(s))
 			}
 		}
-		cmds = append(cmds, m.pollCmd())
+		cmds = append(cmds, m.pollCmd(), m.focusedProbeCmd())
+
+	case focusedPollMsg:
+		if s := m.sessionByID(msg.sessionID); s != nil && s.snap == msg.snapshot && !s.burstScheduled {
+			return m, m.loadCmd(s, false)
+		}
+		return m, nil
+
+	case burstPollMsg:
+		if s := m.sessionByID(msg.sessionID); s != nil {
+			s.burstScheduled = false
+			return m, m.loadCmd(s, false)
+		}
+		return m, nil
 
 	case loadedMsg:
 		if s := m.sessionByID(msg.sessionID); s != nil {
-			s.loading = false
-			s.err = msg.err
-			if msg.err != nil {
-				s.fp = nil // retry on the next poll even if nothing else changes
-			} else {
+			s.scanning, s.loading = false, false
+			s.loadFailed = msg.err != nil
+			changed := msg.snap != s.snap
+			if s.loadFailed || changed {
+				s.err = msg.err
+			}
+			if !s.loadFailed && changed {
 				cmds = append(cmds, m.applySnapshotFor(s, msg.snap)...)
+			}
+			if s.reloadPending {
+				s.reloadPending = false
+				cmds = append(cmds, m.loadCmd(s, true))
+			} else if !s.loadFailed {
+				cmds = append(cmds, m.burstPollCmd(s, msg.startedAt, time.Now()))
+			}
+			if !s.loadFailed && !changed {
+				return m, tea.Batch(cmds...)
 			}
 		}
 
@@ -614,10 +625,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "r":
 		var cmds []tea.Cmd
 		for _, s := range m.repositoryMembers() {
-			if !s.loading {
-				s.loading = true
-				cmds = append(cmds, m.loadCmd(s))
-			}
+			cmds = append(cmds, m.loadCmd(s, true))
 			cmds = append(cmds, m.refreshGitFor(s))
 		}
 		return tea.Batch(cmds...)

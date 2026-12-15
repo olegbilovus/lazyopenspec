@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -87,7 +86,7 @@ func resolveTheme(flagVal, envVal string) (string, error) {
 }
 
 func main() {
-	interval := flag.Duration("interval", 400*time.Millisecond, "how often to poll openspec/ for edits")
+	interval := flag.Duration("interval", 0, "fixed polling interval for openspec/ edits (default: adaptive, 400ms while idle)")
 	follow := flag.Bool("follow", false, "start in follow mode (jump to whatever changes)")
 	portrait := flag.String("portrait", "auto", "stack panels above the main pane: auto (84 columns or fewer), always, never")
 	themeFlag := flag.String("theme", "", "color theme: "+strings.Join(ui.ThemeNames(), ", ")+" (default: default, or $LAZYOPENSPEC_THEME)")
@@ -99,6 +98,11 @@ func main() {
 	}
 	// Accept flags before, between, or after paths: `lazyopenspec ~/repo-a --follow ~/repo-b`.
 	positional, _ := parseArgs(os.Args[1:], flag.CommandLine) // ExitOnError handles failures
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "interval" && *interval <= 0 {
+			*interval = ui.DefaultPollInterval
+		}
+	})
 	if *showVersion {
 		fmt.Println("lazyopenspec", versionString())
 		return
