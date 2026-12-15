@@ -341,6 +341,11 @@ func TestHelpLegendMentionsProblems(t *testing.T) {
 	if !strings.Contains(text, "Problems") || !strings.Contains(text, "validation problems") {
 		t.Errorf("help legend missing the problems entry:\n%s", text)
 	}
+	for _, hint := range []string{"N conflicts / !N", "deletion diff", "full directory paths"} {
+		if !strings.Contains(text, hint) {
+			t.Errorf("help missing %q", hint)
+		}
+	}
 }
 
 func TestProblemsTabFooterAndEditGuard(t *testing.T) {

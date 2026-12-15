@@ -20,12 +20,17 @@ const timeout = 3 * time.Second
 type Status struct {
 	IsRepo bool
 	Branch string
+	Head   string
 	// Dirty maps absolute paths under the openspec dir to their two-letter
 	// porcelain status (e.g. " M", "??", "A ").
 	Dirty map[string]string
 }
 
 func run(dir string, args ...string) (string, error) {
+	return runInput(dir, "", args...)
+}
+
+func runInput(dir, input string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...)
@@ -33,6 +38,7 @@ func run(dir string, args ...string) (string, error) {
 	// Never take .git/index.lock: status/diff would otherwise refresh the
 	// index and make an agent's concurrent `git add`/`git commit` fail.
 	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
+	cmd.Stdin = strings.NewReader(input)
 	var out, errOut bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errOut
@@ -55,7 +61,10 @@ func Read(root, openspecDir string) Status {
 	if b, err := run(root, "branch", "--show-current"); err == nil {
 		s.Branch = strings.TrimSpace(b)
 	}
-	if s.Branch == "" {
+	if h, err := run(root, "rev-parse", "--verify", "HEAD"); err == nil {
+		s.Head = strings.TrimSpace(h)
+	}
+	if s.Branch == "" && s.Head != "" {
 		if h, err := run(root, "rev-parse", "--short", "HEAD"); err == nil {
 			s.Branch = "@" + strings.TrimSpace(h)
 		}

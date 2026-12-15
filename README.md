@@ -102,6 +102,7 @@ podman build -t lazyopenspec:local .
 - **Archive (`[3]`)**: archived changes, newest first.
 - **Activity (`[4]`)**: grouped file edits with in-memory version history (`v1..vN`), task progress (`tasks 4/10 → 5/10`), requirement count changes, and archives, newest first. Selecting or clicking a file expands its captured versions underneath; `enter` jumps to the item (including automatically re-linked archived changes).
 - **Problems**: a red or yellow `✗ N` chip in a change or spec header, plus a `Problems` tab, list validation problems in files that exist (same rules as `openspec validate`, plus what `openspec archive` would refuse). `j`/`k` select a row and `enter` or a click opens its file. Changes with errors are not counted as "ready to archive". Nothing is reported for work that is merely incomplete, such as a change with only a proposal.
+- **Conflicts** show up in the header and on affected Changes and Specs rows across linked worktrees. Open a conflict marker to see which requirement or scenario overlaps in the `Problems` tab. Select either source with `j`/`k` and `enter`, or click it, to open the artifact or the diff for a deleted spec. Different requirements can have pending deltas in the same spec without a conflict.
 - **Main pane (`[0]`)**: the selected file rendered as markdown, one tab per artifact. `d` toggles a GitLab MR-style diff (`git diff HEAD` on Specs, Changes, and Archive; or in-memory version diff on Activity, with `D` toggling Step vs Total/semantic delta diff).
 
 A bright `●` marks files edited in the last 15 seconds and a dim `●` the last 2 minutes. `M` and `+` mark uncommitted and untracked files. When 2+ sessions are open, the header shows a clickable `[active/total]` (or `[active/total · +N new]`) badge.
@@ -115,6 +116,8 @@ Choose from 7 built-in themes (`default`, `matte-industrial`, `catppuccin-mocha`
 ### Multi-session tracking (`x`)
 
 Pass multiple paths on startup or press `x` (or click the `[active/total]` header badge) to open the **Session Switcher**. From there you can switch sessions (`j`/`k` + `enter`, `1`–`9`, or mouse click), add directories (`a`), or close sessions (`d`). Background sessions keep polling and track unread edits (`●` / `+N new`) while preserving each repository's tabs, scroll position, and Activity history.
+
+Open any Git checkout to see active changes and specs from all accessible linked worktrees. Changes and spec variants show their source branches. Long directory paths use the last folder name when space is tight. The `x` Session Switcher shows the full directory path, wrapping it onto additional lines. Use `PgUp`/`PgDn` or the mouse wheel to scroll long paths.
 
 ### Follow mode (`f` / `--follow`)
 

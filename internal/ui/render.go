@@ -74,6 +74,7 @@ func (m Model) renderHeaderWithPill() (string, int, int) {
 	if shown == "" {
 		shown = m.root
 	}
+	snapshot := m.viewSnapshot()
 	appPart := th.title.Render(" lazyopenspec")
 	pillX0, pillX1 := 0, 0
 	if len(m.sessions) > 1 {
@@ -88,15 +89,21 @@ func (m Model) renderHeaderWithPill() (string, int, int) {
 		pillX1 = pillX0 + lipgloss.Width(pill)
 		appPart += " " + pill
 	}
-	pathPart := th.bold.Render(tildePath(shown))
 	left := []string{appPart}
+	if m.conflictCount > 0 {
+		left = append(left, m.conflictLabel(m.conflictCount))
+	}
 	// Errors come first so a long path or narrow terminal never hides them.
-	if m.snap != nil {
-		if n := m.snap.ErrorCount(); n > 0 {
+	if snapshot != nil {
+		if n := snapshot.ErrorCount(); n > 0 {
 			left = append(left, th.remSt.Render("✗ "+plural(n, "error")))
 		}
 	}
-	left = append(left, pathPart)
+	pathIndex := len(left)
+	left = append(left, "")
+	if m.repositoryView != nil {
+		left = append(left, th.muted.Render(plural(m.repositoryView.count, "worktree")))
+	}
 	if m.git.Branch != "" {
 		branch := " " + m.git.Branch
 		if n := len(m.git.Dirty); n > 0 {
@@ -104,11 +111,11 @@ func (m Model) renderHeaderWithPill() (string, int, int) {
 		}
 		left = append(left, th.renSt.Render(branch))
 	}
-	if m.snap != nil && m.snap.Exists {
+	if snapshot != nil && snapshot.Exists {
 		active, done := 0, 0
-		for _, c := range m.snap.Changes {
+		for _, c := range snapshot.Changes {
 			active++
-			if c.Tasks.Complete() && !m.snap.ChangeHasErrors(c.ID) {
+			if c.Tasks.Complete() && !snapshot.ChangeHasErrors(c.ID) {
 				done++
 			}
 		}
@@ -136,6 +143,8 @@ func (m Model) renderHeaderWithPill() (string, int, int) {
 	}
 	right = append(right, live+" "+th.muted.Render(status)+" ")
 	rightStr := strings.Join(right, sep)
+	available := m.width - lipgloss.Width(strings.Join(left, sep)) - lipgloss.Width(rightStr) - 1
+	left[pathIndex] = th.bold.Render(compactPath(tildePath(shown), available))
 	if pillX1 > pillX0 {
 		maxL := max(m.width-lipgloss.Width(rightStr)-1, 0)
 		if pillX0 >= maxL {
@@ -231,7 +240,8 @@ func (m Model) helpLines() []string {
 		{"1 2 3 4 / 0", "jump to Changes, Specs, Archive, Activity / main"},
 		{"j k / up down", "move selection, or scroll when main is focused"},
 		{"g G", "top / bottom"},
-		{"enter / l", "focus main pane (on Activity: jump to item)"},
+		{"enter / l", "focus main pane or jump from Activity"},
+		{"enter (Problems)", "open the selected source file or deletion diff"},
 		{"esc / h", "back to list (esc also clears selection/errors)"},
 		{"J K / ctrl+d ctrl+u", "scroll main pane by half a page"},
 		{"[ ]", "previous / next file tab"},
@@ -245,7 +255,7 @@ func (m Model) helpLines() []string {
 		{"z", "zoom main pane"},
 		{"v", "toggle vertical stack (portrait) layout"},
 		{"t", "open color theme picker (live preview)"},
-		{"x", "open session switcher (multi-directory tracking)"},
+		{"x", "open session switcher with full directory paths"},
 		{"c", "clear activity log"},
 		{"r", "force reload"},
 		{"q", "quit"},
@@ -274,7 +284,8 @@ func (m Model) helpLines() []string {
 		th.remSt.Render("✗ N") + th.muted.Render(" validation problems (click to open the Problems tab)   ") +
 		th.remSt.Render("✗") + th.muted.Render(" error   ") +
 		th.modSt.Render("!") + th.muted.Render(" warning")
-	for _, leg := range []string{legend1, legend2, legend3, legend4} {
+	legend5 := "  " + th.remSt.Render("N conflicts / !N") + th.muted.Render(" overlapping changes (click to see both sources)")
+	for _, leg := range []string{legend1, legend2, legend3, legend4, legend5} {
 		if innerW > 4 && ansi.StringWidth(leg) > innerW {
 			wrapped := strings.Split(ansi.Wordwrap(leg, innerW-2, ""), "\n")
 			for i, wl := range wrapped {
@@ -401,7 +412,7 @@ func (m Model) renderPanel(p panelID, r rect) string {
 	w, h := r.w-2, r.h-2
 	var rows []string
 	if n == 0 {
-		rows = append(rows, " "+th.subtle.Render(emptyText(p, m.snap)))
+		rows = append(rows, " "+th.subtle.Render(emptyText(p, m.viewSnapshot())))
 	}
 	for i := m.offsets[p]; i < min(n, m.offsets[p]+h); i++ {
 		sel := i == m.cursors[p]
@@ -476,7 +487,7 @@ func (m Model) renderRow(p panelID, i, w int, sel, active bool) string {
 		} else {
 			c = m.snap.Archive[i]
 		}
-		label, used := c.ID, 3
+		label, used := m.nativeID(c.ID), 3
 		if p == panelArchive {
 			label = c.Name
 			if c.ArchivedOn != "" {
@@ -485,17 +496,28 @@ func (m Model) renderRow(p panelID, i, w int, sel, active bool) string {
 			}
 		}
 		pt.put(m.freshStyle(c.ModTime), m.freshDot(c.ModTime))
-		putLabeled(pt, w, used, label, nameSt, m.dirMark(c.Dir), m.dirMarkStyle(c.Dir), m.changeListRight(p, c, w))
+		if origin := m.fileSession(c.Dir).branchLabel(); p == panelChanges && m.repositoryView != nil && origin != "" {
+			label += " [" + origin + "]"
+		}
+		right := m.changeListRight(p, c, w)
+		right = m.withConflictMarker(right, targetKey(p, c.ID), w)
+		putLabeled(pt, w, used, label, nameSt, m.dirMark(c.Dir), m.dirMarkStyle(c.Dir), right)
 
 	case panelSpecs:
-		s := m.snap.Specs[i]
+		snapshot := m.viewSnapshot()
+		s := snapshot.Specs[i]
 		pt.put(m.freshStyle(s.ModTime), m.freshDot(s.ModTime))
-		right := m.problemSegments(m.snap.ProblemsFor(spec.SubjectSpec, s.ID))
+		right := m.problemSegments(snapshot.ProblemsFor(spec.SubjectSpec, s.ID))
 		if pending := len(m.pendingDeltas(s.ID)); pending > 0 {
 			right = append(right, segment{th.modSt, fmt.Sprintf("Δ%d ", pending)})
 		}
 		right = append(right, segment{th.muted, fmt.Sprintf("%3d req", s.Requirements)})
-		putLabeled(pt, w, 3, s.ID, nameSt, m.fileMark(s.Path), th.modSt, right)
+		right = m.withConflictMarker(right, targetKey(p, s.ID), w)
+		label := m.nativeID(s.ID)
+		if origin := m.fileSession(s.Path).branchLabel(); m.repositoryView != nil && origin != "" {
+			label += " [" + origin + "]"
+		}
+		putLabeled(pt, w, 3, label, nameSt, m.fileMark(s.Path), th.modSt, right)
 
 	case panelActivity:
 		row, ok := m.activityRowAt(i)
@@ -665,7 +687,7 @@ func (m Model) freshStyle(t time.Time) lipgloss.Style {
 func (m Model) dirMark(dir string) string {
 	prefix := dir + string(filepath.Separator)
 	untracked, modified := false, false
-	for path, code := range m.git.Dirty {
+	for path, code := range m.fileSession(dir).git.Dirty {
 		if !strings.HasPrefix(path, prefix) {
 			continue
 		}
@@ -692,7 +714,7 @@ func (m Model) dirMarkStyle(dir string) lipgloss.Style {
 }
 
 func (m Model) fileMark(path string) string {
-	switch code, ok := m.git.Dirty[path]; {
+	switch code, ok := m.fileSession(path).git.Dirty[path]; {
 	case !ok:
 		return ""
 	case code == "??":

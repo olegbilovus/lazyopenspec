@@ -220,14 +220,21 @@ func TestSessionSwitcherHeaderPillAndRowClicks(t *testing.T) {
 		t.Fatal("clicking header pill while open did not close session switcher")
 	}
 
-	// Open again and click session row 1 inside centered modal (Y = r.y + 2 + 1).
+	// Open again and click the second session, accounting for wrapped paths.
 	m = step(t, m, tea.MouseClickMsg{X: x0 + 1, Y: 0, Button: tea.MouseLeft})
 	view := ansi.Strip(m.View().Content)
 	if !strings.Contains(view, "[1] Changes") {
 		t.Fatalf("expected underlying panels to remain visible around centered session modal:\n%s", view)
 	}
 	r := m.sessionModalRect()
-	m = step(t, m, tea.MouseClickMsg{X: r.x + 5, Y: r.y + 3, Button: tea.MouseLeft})
+	row := 0
+	for i, line := range m.sessionRows(r.w - 2) {
+		if line.session == 1 {
+			row = i
+			break
+		}
+	}
+	m = step(t, m, tea.MouseClickMsg{X: r.x + 5, Y: r.y + 2 + row - m.sessionOffset, Button: tea.MouseLeft})
 	if m.showSessions {
 		t.Fatal("clicking a session row did not close switcher")
 	}

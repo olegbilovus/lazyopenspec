@@ -15,14 +15,15 @@ import (
 const problemsTabKey = "!problems"
 
 func (m Model) problemsFor(t target) []spec.Problem {
-	if m.snap == nil || !t.ok {
+	snapshot := m.viewSnapshot()
+	if snapshot == nil || !t.ok {
 		return nil
 	}
 	switch t.panel {
 	case panelSpecs:
-		return m.snap.ProblemsFor(spec.SubjectSpec, t.spec.ID)
+		return snapshot.ProblemsFor(spec.SubjectSpec, t.spec.ID)
 	case panelChanges:
-		return m.snap.ProblemsFor(spec.SubjectChange, t.change.ID)
+		return snapshot.ProblemsFor(spec.SubjectChange, t.change.ID)
 	}
 	return nil
 }
@@ -52,7 +53,7 @@ func (m Model) changeListRight(p panelID, c spec.Change, w int) segments {
 	if p != panelChanges {
 		return right
 	}
-	return append(m.problemSegments(m.snap.ProblemsFor(spec.SubjectChange, c.ID)), right...)
+	return append(m.problemSegments(m.viewSnapshot().ProblemsFor(spec.SubjectChange, c.ID)), right...)
 }
 
 func (m Model) problemChip(ps []spec.Problem) string {
@@ -68,14 +69,24 @@ func (m Model) problemChip(ps []spec.Problem) string {
 
 // problemsTab builds the synthetic tab. Its content is a plain-text digest of
 // the problems, so the viewport re-renders exactly when they change.
-func problemsTab(ps []spec.Problem) tab {
+func (m Model) problemsTab(ps []spec.Problem, cs []spec.Conflict) tab {
 	var sb strings.Builder
 	for _, p := range ps {
 		fmt.Fprintf(&sb, "%s|%s|%s\n", p.Level, p.Location(), p.Message)
 	}
+	for _, c := range cs {
+		fmt.Fprintf(&sb, "%s|%s|%s\n", c.Capability, c.Requirement, c.Message)
+		for _, source := range c.Sources {
+			fmt.Fprintf(&sb, "%s|%s|%s\n", m.sourceLabel(source, 0), m.sourceLocation(source), source.Action)
+		}
+	}
+	label := fmt.Sprintf("%s Problems %d", problemMarker(ps), len(ps))
+	if len(cs) > 0 {
+		label = fmt.Sprintf("Problems (%d)", len(ps)+len(cs))
+	}
 	return tab{
 		key:      problemsTabKey,
-		label:    fmt.Sprintf("%s Problems %d", problemMarker(ps), len(ps)),
+		label:    label,
 		content:  sb.String(),
 		problems: true,
 	}
@@ -103,16 +114,17 @@ type problemPart struct {
 
 func (m *Model) renderProblems(t target, ps []spec.Problem, w int) string {
 	th := m.theme
+	cs := m.conflictsByItem[t.key()]
 	if key := t.key(); m.problemFor != key {
 		m.problemFor, m.problemCursor = key, 0
 	}
 	m.problemList = ps
 	m.problemRows = nil
-	m.problemFirst = make([]int, len(ps))
-	if len(ps) == 0 {
+	m.problemFirst = make([]int, len(ps)+2*len(cs))
+	if len(m.problemFirst) == 0 {
 		return th.muted.Render("\n  No problems.")
 	}
-	m.problemCursor = min(max(m.problemCursor, 0), len(ps)-1)
+	m.problemCursor = min(max(m.problemCursor, 0), len(m.problemFirst)-1)
 
 	errs := 0
 	for _, p := range ps {
@@ -141,8 +153,15 @@ func (m *Model) renderProblems(t target, ps []spec.Problem, w int) string {
 	}
 
 	plain := lipgloss.NewStyle()
-	emit(-1, problemPart{" " + plural(errs, "error") + ", " + plural(len(ps)-errs, "warning"), th.muted})
-	emit(-1)
+	if len(cs) > 0 {
+		emit(-1, problemPart{" " + plural(len(cs), "conflict"), th.remSt})
+		emit(-1)
+	}
+	m.renderConflictSources(cs, w, emit)
+	if len(ps) > 0 {
+		emit(-1, problemPart{" " + plural(errs, "error") + ", " + plural(len(ps)-errs, "warning"), th.muted})
+		emit(-1)
+	}
 
 	locW := 0
 	for _, p := range ps {
@@ -152,7 +171,8 @@ func (m *Model) renderProblems(t target, ps []spec.Problem, w int) string {
 	msgW := w - (locW + 5) - 1
 	stacked := msgW < 24
 
-	for i, p := range ps {
+	for j, p := range ps {
+		i := j + 2*len(cs)
 		m.problemFirst[i] = len(lines)
 		marker, mst := "!", th.modSt
 		if p.Level == spec.LevelError {
@@ -180,8 +200,36 @@ func (m *Model) renderProblems(t target, ps []spec.Problem, w int) string {
 	return strings.Join(lines, "\n")
 }
 
+func (m *Model) renderConflictSources(cs []spec.Conflict, w int, emit func(int, ...problemPart)) {
+	wrapped := func(idx int, indent, text string, style lipgloss.Style) {
+		for _, line := range strings.Split(ansi.Wrap(text, max(w-len(indent), 1), ""), "\n") {
+			emit(idx, problemPart{indent + line, style})
+		}
+	}
+	for i, c := range cs {
+		title := c.Capability
+		if c.Requirement != "" {
+			title += " > " + c.Requirement
+		}
+		wrapped(-1, " ", title, m.theme.bold)
+		wrapped(-1, " ", c.Message, m.theme.muted)
+		for j, source := range c.Sources {
+			idx := i*2 + j
+			m.problemFirst[idx] = len(m.problemRows)
+			label := m.sourceLabel(source, max(w-4, 1))
+			if source.Change != "" {
+				label += " / " + source.Change
+			}
+			wrapped(idx, "   ", label+"  "+source.Action, m.theme.bold)
+			wrapped(idx, "   ", m.sourceLocation(source), m.theme.muted)
+		}
+		emit(-1)
+	}
+}
+
 func (m *Model) moveProblemCursor(delta int) {
-	n := len(m.problemsFor(m.target()))
+	t := m.target()
+	n := len(m.problemsFor(t)) + 2*len(m.conflictsByItem[t.key()])
 	if n == 0 {
 		return
 	}
@@ -221,6 +269,11 @@ func (m *Model) revealProblem() {
 
 func (m *Model) openProblem(idx int) bool {
 	t := m.target()
+	cs := m.conflictsByItem[t.key()]
+	if idx >= 0 && idx < 2*len(cs) {
+		return m.openConflictSource(cs[idx/2].Sources[idx%2])
+	}
+	idx -= 2 * len(cs)
 	ps := m.problemsFor(t)
 	if idx < 0 || idx >= len(ps) {
 		return false

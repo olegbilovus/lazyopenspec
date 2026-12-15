@@ -46,11 +46,15 @@ func (r *reqInfo) addScenario(line string) {
 		return
 	}
 	r.Scenarios++
+	r.ScenarioNames = append(r.ScenarioNames, scenarioName(line))
+}
+
+func scenarioName(line string) string {
 	title := strings.TrimSpace(strings.TrimLeft(line, "#"))
 	if len(title) >= len("scenario:") && strings.EqualFold(title[:len("scenario:")], "scenario:") {
 		title = strings.TrimSpace(title[len("scenario:"):])
 	}
-	r.ScenarioNames = append(r.ScenarioNames, title)
+	return title
 }
 
 func cleanName(s string) string {

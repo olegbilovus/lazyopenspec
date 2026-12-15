@@ -8,6 +8,7 @@ import (
 type reqBlock struct {
 	name          string
 	key           string
+	line          int
 	lines         []string // body lines starting with "### Requirement: ...", trimmed of trailing blanks
 	trailingBlank int      // original blank lines following this block in mainSpec
 }
@@ -180,7 +181,7 @@ func parseMainSpec(src string) (preamble []string, blocks []reqBlock, postamble 
 	state := 0 // 0=preamble, 1=in Requirements, 2=postamble
 	var cur *reqBlock
 
-	for _, line := range raw {
+	for i, line := range raw {
 		nextFence, isFence := advanceFence(fence, line)
 		outside := fence == "" && !isFence
 		fence = nextFence
@@ -207,7 +208,7 @@ func parseMainSpec(src string) (preamble []string, blocks []reqBlock, postamble 
 					blocks = append(blocks, finishBlock(cur))
 				}
 				name, _ := extractReqName(line)
-				cur = &reqBlock{name: name, key: normReqKey(name), lines: []string{line}}
+				cur = &reqBlock{name: name, key: normReqKey(name), line: i + 1, lines: []string{line}}
 				continue
 			}
 			if cur != nil {
@@ -249,7 +250,7 @@ func parseDeltaOps(src string) deltaOps {
 		cur = nil
 	}
 
-	for _, line := range raw {
+	for i, line := range raw {
 		nextFence, isFence := advanceFence(fence, line)
 		outside := fence == "" && !isFence
 		fence = nextFence
@@ -274,7 +275,7 @@ func parseDeltaOps(src string) deltaOps {
 			if outside && requirementRe.MatchString(line) {
 				flushCur()
 				name, _ := extractReqName(line)
-				cur = &reqBlock{name: name, key: normReqKey(name), lines: []string{line}}
+				cur = &reqBlock{name: name, key: normReqKey(name), line: i + 1, lines: []string{line}}
 				continue
 			}
 			if cur != nil {
