@@ -56,7 +56,7 @@ This document tracks all user-facing features, bug fixes, and infrastructure imp
 
 - **Document viewport drag-selection & clipboard copy:**
   - Left-click and drag inside the main pane viewport (ignoring borders and side panels, with edge and wheel drag-scrolling) to highlight and auto-copy plain text (ANSI codes stripped, trailing padding trimmed).
-  - Copies via OSC 52 (works inside tmux, SSH, and containers) plus native OS clipboard fallback (`clip`, `pbcopy`, `wl-copy`/`xclip`/`xsel`).
+  - Copies via OSC 52 (works inside tmux, SSH, and containers) plus native OS clipboard fallback (Windows Unicode clipboard, `pbcopy`, `wl-copy`/`xclip`/`xsel`).
   - Press `y` to re-copy an active selection and `esc` to clear it; live file reloads automatically cancel stale selections.
 - **Clickable main pane header controls:**
   - Left-click any visible file/delta tab or `‹`/`›` overflow arrow on the tab bar, or scroll the mouse wheel over the tab bar to cycle tabs without scrolling the document.
