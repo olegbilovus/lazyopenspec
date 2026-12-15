@@ -199,11 +199,8 @@ func (m *Model) refreshGitFor(s *sessionState) tea.Cmd {
 	dir := filepath.Join(root, spec.DirName)
 	discover := m.discoversWorktrees(s)
 	return func() tea.Msg {
-		msg := gitMsg{sessionID: id, status: gitx.Read(root, dir)}
-		if discover && msg.status.IsRepo {
-			msg.worktrees, _ = gitx.DiscoverWorktrees(root)
-		}
-		return msg
+		status, worktrees := gitx.ReadRepository(root, dir, discover)
+		return gitMsg{sessionID: id, status: status, worktrees: worktrees}
 	}
 }
 

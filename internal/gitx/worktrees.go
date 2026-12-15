@@ -1,6 +1,7 @@
 package gitx
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -22,11 +23,22 @@ type Worktrees struct {
 // DiscoverWorktrees maps a project's location to the same location in each
 // accessible, linked checkout. A project can be below the Git toplevel.
 func DiscoverWorktrees(root string) (Worktrees, error) {
-	top, err := gitDirectory(root, "--show-toplevel")
+	top, common, err := repositoryPaths(root, true)
 	if err != nil {
 		return Worktrees{}, err
 	}
-	common, err := gitDirectory(root, "--path-format=absolute", "--git-common-dir")
+	if common == "" {
+		return Worktrees{}, errors.New("git common directory is unavailable")
+	}
+	return discoverWorktrees(root, top, common)
+}
+
+func discoverWorktrees(root, top, common string) (Worktrees, error) {
+	top, err := filepath.EvalSymlinks(top)
+	if err != nil {
+		return Worktrees{}, err
+	}
+	common, err = filepath.EvalSymlinks(common)
 	if err != nil {
 		return Worktrees{}, err
 	}
@@ -47,12 +59,43 @@ func DiscoverWorktrees(root string) (Worktrees, error) {
 	return result, nil
 }
 
-func gitDirectory(root string, args ...string) (string, error) {
+func repositoryPaths(root string, discover bool) (top, common string, err error) {
+	if !discover {
+		top, err = readRepositoryPath(root, "--show-toplevel")
+		return top, "", err
+	}
+	out, err := run(root, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
+	if err != nil {
+		return "", "", err
+	}
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(lines) == 2 {
+		top = filepath.FromSlash(strings.TrimSuffix(lines[0], "\r"))
+		common = filepath.FromSlash(strings.TrimSuffix(lines[1], "\r"))
+		if filepath.IsAbs(top) && filepath.IsAbs(common) {
+			return top, common, nil
+		}
+	}
+	// Git prints one path per line, so a path containing a newline needs
+	// separate queries. Older Git may also echo an unrecognized option.
+	top, err = readRepositoryPath(root, "--show-toplevel")
+	if err != nil {
+		return "", "", err
+	}
+	common, _ = readRepositoryPath(root, "--path-format=absolute", "--git-common-dir")
+	return top, common, nil
+}
+
+func readRepositoryPath(root string, args ...string) (string, error) {
 	out, err := run(root, append([]string{"rev-parse"}, args...)...)
 	if err != nil {
 		return "", err
 	}
-	return filepath.EvalSymlinks(filepath.FromSlash(strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r")))
+	path := filepath.FromSlash(strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r"))
+	if !filepath.IsAbs(path) {
+		return "", errors.New("git did not return an absolute repository path")
+	}
+	return path, nil
 }
 
 func pathKey(path string) string {

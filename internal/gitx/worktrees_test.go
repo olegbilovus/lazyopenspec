@@ -55,6 +55,16 @@ func TestDiscoverWorktrees(t *testing.T) {
 	if err != nil || group.Key != other.Key {
 		t.Fatalf("linked project = %+v, error = %v", other, err)
 	}
+	head := fixtureGit(t, otherProject, "rev-parse", "HEAD")
+	short := fixtureGit(t, otherProject, "rev-parse", "--short", "HEAD")
+	dirty := filepath.Join(otherProject, "untracked file.md")
+	if err := os.WriteFile(dirty, []byte("fixture\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	status, discovered := ReadRepository(otherProject, otherProject, true)
+	if !status.IsRepo || status.Branch != "@"+short || status.Head != head || status.Dirty[dirty] != "??" || discovered.Key != group.Key {
+		t.Fatalf("linked repository status = %+v, discovery = %+v", status, discovered)
+	}
 	clone, err := DiscoverWorktrees(filepath.Join(base, "separate checkout", "packages", "example"))
 	if err != nil || clone.Key == group.Key || len(clone.Roots) != 1 {
 		t.Fatalf("clone = %+v, error = %v", clone, err)
