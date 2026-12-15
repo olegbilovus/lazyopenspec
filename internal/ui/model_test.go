@@ -117,23 +117,23 @@ func TestAllocateFillsTotal(t *testing.T) {
 }
 
 func TestPortraitAuto(t *testing.T) {
-	// lazygit's defaults: portrait when width <= 84 and height >= 46.
 	tests := []struct {
 		w, h int
 		want bool
 	}{
-		{84, 46, true},
+		{84, 24, true},
+		{80, 50, true},
 		{60, 120, true},
-		{85, 46, false},
-		{84, 45, false},
+		{85, 24, false},
 		{160, 45, false},
 	}
+	m := fixtureModel(t, 120, 40)
 	for _, tt := range tests {
-		if got := fixtureModel(t, tt.w, tt.h).geometry().portrait; got != tt.want {
+		m = step(t, m, tea.WindowSizeMsg{Width: tt.w, Height: tt.h})
+		if got := m.geometry().portrait; got != tt.want {
 			t.Errorf("%dx%d: portrait = %v, want %v", tt.w, tt.h, got, tt.want)
 		}
 	}
-	m := fixtureModel(t, 160, 45)
 	m.portraitMode = PortraitAlways
 	if !m.geometry().portrait {
 		t.Error("always: not portrait at 160x45")
@@ -142,6 +142,15 @@ func TestPortraitAuto(t *testing.T) {
 	m.portraitMode = PortraitNever
 	if m.geometry().portrait {
 		t.Error("never: portrait at 60x120")
+	}
+	m = step(t, m, key("v"))
+	m = step(t, m, tea.WindowSizeMsg{Width: 85, Height: 24})
+	if !m.geometry().portrait {
+		t.Fatal("manual portrait should stay pinned after widening")
+	}
+	m = step(t, m, key("z"))
+	if g := m.geometry(); g.main != g.body {
+		t.Fatal("zoom should fill the body")
 	}
 }
 
@@ -160,6 +169,46 @@ func TestPortraitStacksPanelsAboveMain(t *testing.T) {
 	}
 	if y != g.main.y {
 		t.Errorf("panels end at y=%d, main starts at %d", y, g.main.y)
+	}
+}
+
+func TestCompactPortraitNavigation(t *testing.T) {
+	m := fixtureModel(t, 80, 24)
+	if g := m.geometry(); g.compactLists || g.listContent(panelChanges).h < 1 || m.vp.Height() < 1 {
+		t.Fatalf("ordinary stack should show both panes: %+v", g)
+	}
+	m = step(t, m, tea.WindowSizeMsg{Width: 60, Height: 16})
+	g := m.geometry()
+	if !g.compactLists || g.listContent(panelChanges).h != 3 || m.vp.Height() < 1 {
+		t.Fatalf("short stack should show three list rows and a preview: %+v", g)
+	}
+	specs := g.sections[panelSpecs]
+	m = step(t, m, tea.MouseClickMsg{X: specs.x, Y: specs.y, Button: tea.MouseLeft})
+	if m.focus != panelSpecs || m.target().panel != panelSpecs {
+		t.Fatal("clicking Specs should focus its list and preview a spec")
+	}
+	r := m.geometry().listContent(panelSpecs)
+	m = step(t, m, tea.MouseWheelMsg{X: r.x + 1, Y: r.y, Button: tea.MouseWheelDown})
+	if m.cursors[panelSpecs] != 1 || m.target().spec.ID != m.idAt(panelSpecs, 1) {
+		t.Fatal("wheel should move the active list and update the preview")
+	}
+	m = step(t, m, tea.MouseClickMsg{X: r.x + 1, Y: r.y, Button: tea.MouseLeft})
+	if m.cursors[panelSpecs] != 0 {
+		t.Fatal("first borderless list row should select the first item")
+	}
+	m = step(t, m, key("G"))
+	if c, off := m.cursors[panelSpecs], m.offsets[panelSpecs]; c < off || c >= off+r.h {
+		t.Fatal("keyboard navigation should keep the selected row visible")
+	}
+	m = step(t, m, key("z"))
+	if g := m.geometry(); g.main != g.body || g.sections[panelSpecs].h != 0 {
+		t.Fatal("zoom should hide compact navigation")
+	}
+	m = step(t, m, tea.WindowSizeMsg{Width: 45, Height: 8})
+	m = step(t, m, key("z"))
+	if g := m.geometry(); !g.compactLists || !g.body.contains(g.main.x, g.main.y) ||
+		g.panels[panelSpecs].y+g.panels[panelSpecs].h != g.main.y {
+		t.Fatalf("shorter stack should keep its panes within the body: %+v", g)
 	}
 }
 
