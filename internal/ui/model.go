@@ -65,6 +65,7 @@ type (
 	gitMsg struct {
 		sessionID int
 		status    gitx.Status
+		worktrees gitx.Worktrees
 	}
 	diffMsg struct {
 		sessionID int
@@ -105,6 +106,11 @@ type Model struct {
 	addingSession   bool
 	sessionInput    textinput.Model
 	sessionInputErr string
+	closedWorktrees map[string]bool
+	repositoryView  *repositoryView
+	analysis        conflictAnalysisState
+	conflictCount   int
+	conflictsByItem map[string][]spec.Conflict
 
 	now           time.Time
 	canEdit       bool
@@ -137,20 +143,21 @@ func New(opts Options) Model {
 	}
 	_, canEdit := resolveEditor()
 	return Model{
-		sessionState:  sessions[0],
-		opts:          opts,
-		theme:         newThemeByName(themeName, true),
-		themeName:     themeName,
-		isDark:        true,
-		portraitMode:  opts.Portrait,
-		sessions:      sessions,
-		active:        0,
-		nextSessionID: nextID,
-		sessionInput:  newSessionInput(),
-		now:           now,
-		canEdit:       canEdit,
-		copyClipboard: copyToClipboardCmd,
-		renderer:      newMDRenderer(),
+		sessionState:    sessions[0],
+		opts:            opts,
+		theme:           newThemeByName(themeName, true),
+		themeName:       themeName,
+		isDark:          true,
+		portraitMode:    opts.Portrait,
+		sessions:        sessions,
+		active:          0,
+		nextSessionID:   nextID,
+		sessionInput:    newSessionInput(),
+		closedWorktrees: make(map[string]bool),
+		now:             now,
+		canEdit:         canEdit,
+		copyClipboard:   copyToClipboardCmd,
+		renderer:        newMDRenderer(),
 	}
 }
 
@@ -159,7 +166,7 @@ func (m Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{tea.RequestBackgroundColor, m.pollCmd()}
 	for _, s := range m.sessions {
 		s.scanning = true
-		cmds = append(cmds, m.scanCmd(s))
+		cmds = append(cmds, m.scanCmd(s), m.refreshGitFor(s))
 	}
 	return tea.Batch(cmds...)
 }
@@ -190,7 +197,14 @@ func (m *Model) refreshGitFor(s *sessionState) tea.Cmd {
 	id := s.id
 	root := s.root
 	dir := filepath.Join(root, spec.DirName)
-	return func() tea.Msg { return gitMsg{sessionID: id, status: gitx.Read(root, dir)} }
+	discover := m.discoversWorktrees(s)
+	return func() tea.Msg {
+		msg := gitMsg{sessionID: id, status: gitx.Read(root, dir)}
+		if discover && msg.status.IsRepo {
+			msg.worktrees, _ = gitx.DiscoverWorktrees(root)
+		}
+		return msg
+	}
 }
 
 func (m Model) pollCmd() tea.Cmd {
@@ -259,6 +273,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if s := m.sessionByID(msg.sessionID); s != nil {
 			s.git = msg.status
 			s.gitBusy = false
+			if msg.worktrees.Key != "" {
+				cmds = append(cmds, m.reconcileWorktrees(msg.worktrees)...)
+			}
 			if s.gitAgain {
 				s.gitAgain = false
 				cmds = append(cmds, m.refreshGitFor(s))
@@ -270,7 +287,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			s.diffs[msg.path] = msg
 			delete(s.diffReq, msg.key)
 			s.mainKey = ""
+			if s.group != "" && s.group == m.group {
+				m.mainKey = ""
+			}
 		}
+
+	case conflictAnalysisMsg:
+		m.acceptConflictAnalysis(msg)
 
 	case editorDoneMsg:
 		if msg.err != nil {
@@ -306,7 +329,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	cmds = append(cmds, m.syncMain())
+	cmds = append(cmds, m.analyzeConflicts(), m.syncMain())
 	return m, tea.Batch(cmds...)
 }
 
@@ -320,6 +343,9 @@ func (m *Model) applySnapshotFor(s *sessionState, next *spec.Snapshot) []tea.Cmd
 	prevActRow := s.activityRowIDAt(s.cursors[panelActivity])
 
 	s.snap = next
+	if isActive || m.group != "" && s.group == m.group {
+		m.rebuildRepositoryView()
+	}
 	m.now = time.Now()
 	if prev == nil {
 		s.seedActiveChanges(next)
@@ -373,6 +399,7 @@ func (m *Model) followEvent(e spec.Event) {
 	case spec.ItemArchive:
 		p = panelArchive
 	}
+	e.ID = m.viewID(itemOrigin{m.id, e.ID, p})
 	i := m.indexOf(p, e.ID)
 	if i < 0 {
 		return
@@ -391,10 +418,11 @@ func (m *Model) followEvent(e spec.Event) {
 }
 
 func (m Model) changes() []spec.Change {
-	if m.snap == nil {
+	snapshot := m.viewSnapshot()
+	if snapshot == nil {
 		return nil
 	}
-	cs := m.snap.Changes
+	cs := snapshot.Changes
 	if m.sortRecent {
 		cs = append([]spec.Change(nil), cs...)
 		sort.SliceStable(cs, func(i, j int) bool { return cs[i].ModTime.After(cs[j].ModTime) })
@@ -403,16 +431,17 @@ func (m Model) changes() []spec.Change {
 }
 
 func (m Model) count(p panelID) int {
-	if m.snap == nil && p != panelActivity {
+	snapshot := m.viewSnapshot()
+	if snapshot == nil && p != panelActivity {
 		return 0
 	}
 	switch p {
 	case panelChanges:
-		return len(m.snap.Changes)
+		return len(snapshot.Changes)
 	case panelSpecs:
-		return len(m.snap.Specs)
+		return len(snapshot.Specs)
 	case panelArchive:
-		return len(m.snap.Archive)
+		return len(snapshot.Archive)
 	case panelActivity:
 		return len(m.activityRows())
 	}
@@ -428,9 +457,9 @@ func (m Model) idAt(p panelID, i int) string {
 	case panelChanges:
 		return m.changes()[i].ID
 	case panelSpecs:
-		return m.snap.Specs[i].ID
+		return m.viewSnapshot().Specs[i].ID
 	case panelArchive:
-		return m.snap.Archive[i].ID
+		return m.viewSnapshot().Archive[i].ID
 	case panelActivity:
 		id := m.activityRowIDAt(i)
 		if id.key == "" {
@@ -583,8 +612,15 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		m.clampAll()
 	case "r":
-		m.loading = true
-		return tea.Batch(m.loadCmd(m.sessionState), m.refreshGitFor(m.sessionState))
+		var cmds []tea.Cmd
+		for _, s := range m.repositoryMembers() {
+			if !s.loading {
+				s.loading = true
+				cmds = append(cmds, m.loadCmd(s))
+			}
+			cmds = append(cmds, m.refreshGitFor(s))
+		}
+		return tea.Batch(cmds...)
 	case "c":
 		m.activity = nil
 		m.expandedActivity = ""
@@ -681,6 +717,7 @@ func (m Model) resolveEvent(e spec.Event) (panelID, string, string, bool) {
 		c := m.snap.Archive[archIdx]
 		if wantRel != "" {
 			if capID, isDelta := deltaCapability(wantRel); isDelta && !changeHasArtifact(c, wantRel) {
+				capID = m.viewID(itemOrigin{m.id, capID, panelSpecs})
 				if m.indexOf(panelSpecs, capID) >= 0 {
 					return panelSpecs, capID, "spec.md", true
 				}
@@ -691,27 +728,31 @@ func (m Model) resolveEvent(e spec.Event) (panelID, string, string, bool) {
 
 	switch e.Item {
 	case spec.ItemChange:
-		if m.indexOf(panelChanges, e.ID) >= 0 {
-			return panelChanges, e.ID, e.Rel, true
+		if id := m.viewID(itemOrigin{m.id, e.ID, panelChanges}); m.indexOf(panelChanges, id) >= 0 {
+			return panelChanges, id, e.Rel, true
 		}
 		for i, c := range m.snap.Archive {
 			if c.Name == e.ID {
 				return resolveArchiveOrSpec(i, e.Rel)
 			}
 		}
-		if capID, isDelta := deltaCapability(e.Rel); isDelta && m.indexOf(panelSpecs, capID) >= 0 {
-			return panelSpecs, capID, "spec.md", true
+		if capID, isDelta := deltaCapability(e.Rel); isDelta {
+			if id := m.viewID(itemOrigin{m.id, capID, panelSpecs}); m.indexOf(panelSpecs, id) >= 0 {
+				return panelSpecs, id, "spec.md", true
+			}
 		}
 	case spec.ItemArchive:
 		if i := m.indexOf(panelArchive, e.ID); i >= 0 {
 			return resolveArchiveOrSpec(i, e.Rel)
 		}
-		if capID, isDelta := deltaCapability(e.Rel); isDelta && m.indexOf(panelSpecs, capID) >= 0 {
-			return panelSpecs, capID, "spec.md", true
+		if capID, isDelta := deltaCapability(e.Rel); isDelta {
+			if id := m.viewID(itemOrigin{m.id, capID, panelSpecs}); m.indexOf(panelSpecs, id) >= 0 {
+				return panelSpecs, id, "spec.md", true
+			}
 		}
 	case spec.ItemSpec:
-		if m.indexOf(panelSpecs, e.ID) >= 0 {
-			return panelSpecs, e.ID, e.Rel, true
+		if id := m.viewID(itemOrigin{m.id, e.ID, panelSpecs}); m.indexOf(panelSpecs, id) >= 0 {
+			return panelSpecs, id, e.Rel, true
 		}
 	}
 	return 0, "", "", false
@@ -855,13 +896,18 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 			continue
 		}
 		row := mouse.Y - r.y - 1
+		item := false
 		if row >= 0 && row < r.h-2 {
 			if i := m.offsets[p] + row; i < m.count(p) {
 				m.cursors[p] = i
+				item = true
 			}
 		}
 		m.clampAll()
 		m.setFocus(p)
+		if item {
+			m.clickListConflict(p, r, mouse.X)
+		}
 		return
 	}
 }
@@ -983,7 +1029,7 @@ func (m *Model) editCmd() tea.Cmd {
 	}
 	t := m.target()
 	tab, ok := m.currentTab(t)
-	if !ok || tab.path == "" {
+	if !ok || tab.path == "" || tab.deletion {
 		return nil
 	}
 	args := append(fields, tab.path)

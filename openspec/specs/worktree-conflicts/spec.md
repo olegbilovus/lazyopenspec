@@ -1,0 +1,101 @@
+# worktree-conflicts Specification
+
+## Purpose
+
+Give users a single view of active OpenSpec work across linked Git worktrees and surface overlapping edits before agents apply their changes.
+
+## Requirements
+
+### Requirement: Combined view of linked worktrees
+The viewer SHALL discover accessible local Git worktrees for the same repository and show their active changes and specs in a combined view. Each change and spec variant SHALL identify its source branch or detached commit and worktree. The viewer SHALL group only corresponding OpenSpec roots within that repository.
+
+#### Scenario: Linked worktrees appear together
+- **WHEN** the user opens a checkout and another linked worktree has an active change under the corresponding OpenSpec root
+- **THEN** the Changes list includes that change with its source branch and worktree, and the Specs view shows pending deltas from both checkouts
+- **AND** opening an artifact uses its source worktree
+
+#### Scenario: Worktrees change while the viewer is open
+- **WHEN** an accessible worktree is added or an existing worktree becomes unavailable
+- **THEN** a subsequent refresh updates the combined view and its conflict indicators without a restart
+
+#### Scenario: Identical inherited drafts
+- **WHEN** two linked worktrees inherited an active change of the same ID and have identical artifacts for that change
+- **THEN** the combined view shows one change with both source worktrees and reports no conflict between those copies
+
+#### Scenario: Inherited draft edited independently
+- **WHEN** two linked worktrees independently edit the same inherited change
+- **THEN** the viewer shows the divergent versions with their source worktrees and checks their independently edited operations for overlap
+
+#### Scenario: Separate repositories or unavailable Git
+- **WHEN** an open directory has no usable Git metadata or is a separate clone of another open repository
+- **THEN** its OpenSpec changes remain in their own repository view, with local conflict detection available
+
+### Requirement: Conflict detection for active changes
+The viewer SHALL check active spec deltas in the combined repository view for operations that overlap the same requirement. It SHALL detect competing additions, edits, removals, and renames, including affected scenarios where the main spec gives enough detail. It SHALL report a possible overwrite when two deltas replace the same requirement with different content.
+
+#### Scenario: Two changes modify the same scenario
+- **WHEN** two active changes propose different edits to the same scenario under the same requirement
+- **THEN** the viewer reports a conflict naming the capability, requirement, scenario, and both changes
+
+#### Scenario: One change drops a scenario another edits
+- **WHEN** one active delta omits a scenario that exists in its main spec and another active change edits that scenario
+- **THEN** the viewer reports the scenario removal and edit as a conflict
+
+#### Scenario: Different scenarios within one replacement block
+- **WHEN** two active deltas modify different scenarios using full replacements of the same requirement
+- **THEN** the viewer warns that applying either replacement can overwrite the other edit
+
+#### Scenario: Removal or rename overlaps a requirement edit
+- **WHEN** an active change edits a requirement another active change removes or renames
+- **THEN** the viewer reports the overlap and includes the new name for a rename
+
+#### Scenario: Two operations claim the same requirement name
+- **WHEN** two active changes add a requirement with the same name or an addition and a rename claim the same destination
+- **THEN** the viewer reports the competing operations
+
+#### Scenario: Different requirements in one spec
+- **WHEN** two active changes modify separate requirements in the same capability
+- **THEN** the Spec view shows both pending deltas without a conflict for those edits
+
+#### Scenario: Unfinished or archived change
+- **WHEN** a change has only a proposal, a delta has no usable operations yet, or its only delta is archived
+- **THEN** that change contributes no active-delta operations to conflict detection
+
+### Requirement: Conflicts with direct spec changes
+The viewer SHALL use a shared Git ancestor to check for overlapping direct edits to main specs across worktrees and overlaps with active deltas from another worktree. The comparison SHALL include committed and working-tree edits. The viewer SHALL conclude that a spec was deleted only when it can confirm that the spec existed in the shared baseline and is absent from an accessible checkout.
+
+#### Scenario: Deleted spec targeted by a pending change
+- **WHEN** one worktree deletes a main spec and a different worktree has a pending delta targeting it
+- **THEN** the viewer reports the deletion conflict and lets the user open the deletion diff and the pending delta
+
+#### Scenario: Committed direct edit overlaps a pending scenario edit
+- **WHEN** one worktree commits a change to a main spec scenario and another worktree proposes a different edit to the same scenario
+- **THEN** the viewer reports the committed direct edit and pending edit as a conflict
+
+#### Scenario: Missing baseline or inaccessible source
+- **WHEN** the viewer cannot establish a shared baseline or read the other checkout reliably
+- **THEN** it continues showing conflicts it can establish and does not report a direct edit or deletion based on the missing evidence alone
+
+### Requirement: Live conflict indicators and source navigation
+The viewer SHALL show the number of distinct conflicts in the repository header and mark affected change and spec rows. The Problems tab SHALL describe both sides, including the operation, source branch or detached commit, worktree, file, and line when known. Selecting a source with `enter` or the mouse SHALL open that source in its own worktree.
+
+#### Scenario: One conflict affects several rows
+- **WHEN** two changes conflict on a requirement within one spec
+- **THEN** both change rows and the spec show an indicator and the repository header counts the conflict once
+- **AND** opening an affected item's conflict indicator shows both sources in the Problems tab
+
+#### Scenario: Conflict clears after a save
+- **WHEN** a source file is updated so that the overlap is resolved
+- **THEN** the corresponding conflict entry and counts update on the next successful refresh
+
+### Requirement: Worktree directory path display
+The combined view SHALL show the last directory name when the full directory path will not fit. The Session Switcher opened with `x` SHALL show each worktree's full directory path, wrapping it onto additional lines as needed and allowing the user to reach every line in a short terminal.
+
+#### Scenario: Long path in the combined view
+- **WHEN** the path to a worktree exceeds the available width in the combined view
+- **THEN** the directory label shows the final folder name, with the branch or detached commit available to distinguish otherwise identical folder names
+
+#### Scenario: Long path in the Session Switcher
+- **WHEN** the user presses `x` and a worktree path exceeds the width of the switcher
+- **THEN** the full path wraps without elision and all its lines remain accessible
+- **AND** selecting the row opens the associated worktree

@@ -13,7 +13,6 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/olegbilovus/lazyopenspec/internal/gitx"
 	"github.com/olegbilovus/lazyopenspec/internal/spec"
@@ -29,9 +28,12 @@ type SessionTarget struct {
 // Model embeds the active *sessionState so existing field accesses continue to
 // target the currently viewed repository seamlessly.
 type sessionState struct {
-	id      int
-	root    string
-	display string
+	id         int
+	root       string
+	display    string
+	group      string
+	worktree   gitx.Worktree
+	discovered bool
 
 	focus      panelID
 	lastList   panelID // list panel driving the main pane
@@ -76,11 +78,13 @@ type sessionState struct {
 	diffs         map[string]diffMsg
 	diffReq       map[string]bool
 
-	problemCursor int            // selected row in the Problems tab
-	problemFor    string         // target key problemCursor belongs to
-	problemList   []spec.Problem // problems drawn in the Problems tab
-	problemRows   []int          // document line -> index in problemList, -1 for none
-	problemFirst  []int          // index in problemList -> first document line
+	problemCursor  int            // selected row in the Problems tab
+	problemFor     string         // target key problemCursor belongs to
+	problemList    []spec.Problem // problems drawn in the Problems tab
+	problemRows    []int          // document line -> index in problemList, -1 for none
+	problemFirst   []int          // index in problemList -> first document line
+	conflictTab    tab
+	conflictTabFor string
 }
 
 func newSessionState(id int, target SessionTarget, follow bool, now time.Time) *sessionState {
@@ -151,6 +155,7 @@ func (m *Model) openSessionsOverlay() {
 	m.sessionInputErr = ""
 	m.sessionInput.Blur()
 	m.sessionCursor = m.active
+	m.sessionOffset = 0
 	m.clampSessionCursor()
 }
 
@@ -173,6 +178,8 @@ func (m *Model) switchSession(idx int) {
 	m.sessionState.unreadCount = 0
 	m.sessionState.lastViewedAt = m.now
 	m.mainKey = ""
+	m.rebuildRepositoryView()
+	m.focusWorktreeItems()
 	m.clampAll()
 }
 
@@ -180,6 +187,11 @@ func (m *Model) removeSession(idx int) {
 	if len(m.sessions) <= 1 || idx < 0 || idx >= len(m.sessions) {
 		return
 	}
+	m.closedWorktrees[normRootKey(m.sessions[idx].root)] = true
+	m.dropSession(idx)
+}
+
+func (m *Model) dropSession(idx int) {
 	m.sessions = slices.Delete(m.sessions, idx, idx+1)
 	switch {
 	case idx < m.active:
@@ -194,6 +206,7 @@ func (m *Model) removeSession(idx int) {
 		m.mainKey = ""
 	}
 	m.sessionCursor = clamp(m.sessionCursor, 0, len(m.sessions)-1)
+	m.rebuildRepositoryView()
 	m.clampSessionCursor()
 	m.clampAll()
 }
@@ -233,8 +246,10 @@ func (m *Model) addSessionPath(raw string) (tea.Cmd, error) {
 		return nil, err
 	}
 	key := normRootKey(root)
+	delete(m.closedWorktrees, key)
 	for i, s := range m.sessions {
 		if normRootKey(s.root) == key {
+			s.discovered = false
 			m.switchSession(i)
 			m.closeSessionsOverlay()
 			return nil, nil
@@ -262,7 +277,7 @@ func (m Model) sessionModalRect() rect {
 	if m.addingSession {
 		extra = 6 // + add input line
 	}
-	desired := max(len(m.sessions)+extra, 8)
+	desired := max(len(m.sessionRows(max(mw-2, 1)))+extra, 8)
 	maxH := g.body.h
 	if g.body.h > 4 {
 		maxH = g.body.h - 2
@@ -291,13 +306,18 @@ func (m *Model) clampSessionCursor() {
 	}
 	m.sessionCursor = clamp(m.sessionCursor, 0, n-1)
 	h := m.sessionListHeight()
-	if m.sessionCursor < m.sessionOffset {
-		m.sessionOffset = m.sessionCursor
+	rows := m.sessionRows(max(m.sessionModalRect().w-2, 1))
+	first := slices.IndexFunc(rows, func(row sessionRow) bool { return row.session == m.sessionCursor })
+	last := first
+	for last >= 0 && last+1 < len(rows) && rows[last+1].session == m.sessionCursor {
+		last++
 	}
-	if h > 0 && m.sessionCursor >= m.sessionOffset+h {
-		m.sessionOffset = m.sessionCursor - h + 1
+	if last < m.sessionOffset {
+		m.sessionOffset = first
+	} else if first >= m.sessionOffset+h {
+		m.sessionOffset = first - h + 1
 	}
-	m.sessionOffset = clamp(m.sessionOffset, 0, max(n-h, 0))
+	m.sessionOffset = clamp(m.sessionOffset, 0, max(len(rows)-h, 0))
 }
 
 func (m *Model) handleSessionKey(msg tea.KeyPressMsg) tea.Cmd {
@@ -343,6 +363,10 @@ func (m *Model) handleSessionKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "G", "end":
 		m.sessionCursor = max(len(m.sessions)-1, 0)
 		m.clampSessionCursor()
+	case "J", "ctrl+d", "pgdown":
+		m.scrollSessionLines(max(m.sessionListHeight()/2, 1))
+	case "K", "ctrl+u", "pgup":
+		m.scrollSessionLines(-max(m.sessionListHeight()/2, 1))
 	case "enter", "l", "right":
 		m.switchSession(m.sessionCursor)
 		m.closeSessionsOverlay()
@@ -377,8 +401,9 @@ func (m *Model) handleSessionClick(mouse tea.Mouse) {
 	if row < 0 || row >= m.sessionListHeight() {
 		return
 	}
-	if idx := m.sessionOffset + row; idx >= 0 && idx < len(m.sessions) {
-		m.switchSession(idx)
+	rows := m.sessionRows(max(r.w-2, 1))
+	if idx := m.sessionOffset + row; idx >= 0 && idx < len(rows) {
+		m.switchSession(rows[idx].session)
 		m.closeSessionsOverlay()
 	}
 }
@@ -387,8 +412,20 @@ func (m *Model) handleSessionWheel(delta int) {
 	if m.addingSession {
 		return
 	}
-	m.sessionCursor += delta
-	m.clampSessionCursor()
+	m.scrollSessionLines(delta)
+}
+
+func (m *Model) scrollSessionLines(delta int) {
+	rows := m.sessionRows(max(m.sessionModalRect().w-2, 1))
+	h := m.sessionListHeight()
+	m.sessionOffset = clamp(m.sessionOffset+delta, 0, max(len(rows)-h, 0))
+	visible := rows[m.sessionOffset:min(len(rows), m.sessionOffset+h)]
+	if len(visible) > 0 && !slices.ContainsFunc(visible, func(row sessionRow) bool { return row.session == m.sessionCursor }) {
+		m.sessionCursor = visible[0].session
+		if delta < 0 {
+			m.sessionCursor = visible[len(visible)-1].session
+		}
+	}
 }
 
 func (m Model) renderSessionsOverlay(r rect) string {
@@ -403,9 +440,9 @@ func (m Model) renderSessionsOverlay(r rect) string {
 
 	listH := m.sessionListHeight()
 	rows := []string{""}
-	end := min(len(m.sessions), m.sessionOffset+listH)
-	for i := m.sessionOffset; i < end; i++ {
-		rows = append(rows, m.renderSessionRow(i, w))
+	items := m.sessionRows(max(w, 1))
+	for i := m.sessionOffset; i < min(len(items), m.sessionOffset+listH); i++ {
+		rows = append(rows, items[i].content)
 	}
 	for len(rows) < listH+1 {
 		rows = append(rows, "")
@@ -428,6 +465,7 @@ func (m Model) renderSessionsOverlay(r rect) string {
 		hint := func(k, d string) string { return th.key.Render(k) + " " + th.keyDesc.Render(d) }
 		hints := []string{
 			hint("j/k", "move"),
+			hint("PgUp/PgDn", "scroll"),
 			hint("enter/click", "switch"),
 			hint("1-9", "jump"),
 			hint("a", "add dir"),
@@ -443,97 +481,4 @@ func (m Model) renderSessionsOverlay(r rect) string {
 		rows = rows[:h]
 	}
 	return box(th, title, footer, strings.Join(rows, "\n"), r.w, r.h, true)
-}
-
-func (m Model) renderSessionRow(i, w int) string {
-	th := m.theme
-	s := m.sessions[i]
-	sel := i == m.sessionCursor
-	pt := &painter{bg: sel, th: th, w: w}
-
-	cursor := " "
-	if sel {
-		cursor = "▌"
-	}
-	pt.put(lipgloss.NewStyle().Foreground(th.accent), cursor)
-
-	switch {
-	case i == m.active:
-		pt.put(th.title, "* ")
-	case s.unreadCount > 0:
-		pt.put(th.freshSt, "● ")
-	default:
-		pt.put(th.subtle, "  ")
-	}
-
-	numLabel := "   "
-	if i < 9 {
-		numLabel = fmt.Sprintf("%d. ", i+1)
-	}
-	pt.put(th.muted, numLabel)
-
-	name := filepath.Base(s.display)
-	if name == "" || name == "." || name == string(filepath.Separator) {
-		name = s.display
-	}
-	nameSt := th.bold
-	if sel {
-		nameSt = lipgloss.NewStyle().Foreground(th.accent).Bold(true)
-	}
-
-	var right segments
-	if s.snap == nil {
-		right = append(right, segment{th.subtle, "loading…"})
-	} else {
-		right = append(right, segment{th.muted, fmt.Sprintf("%d active", len(s.snap.Changes))})
-	}
-	if i == m.active {
-		right = append(right, segment{th.title, "  viewing"})
-	} else if s.unreadCount > 0 {
-		right = append(right, segment{th.freshSt, fmt.Sprintf("  +%d new", s.unreadCount)})
-	}
-
-	lastAt := s.lastActivityAt
-	lastDetail := s.lastActivityDetail
-	if lastAt.IsZero() && s.snap != nil {
-		for _, c := range s.snap.Changes {
-			if c.ModTime.After(lastAt) {
-				lastAt = c.ModTime
-			}
-		}
-	}
-	if !lastAt.IsZero() {
-		tsSt := th.muted
-		if m.now.Sub(lastAt) < freshWindow {
-			tsSt = th.freshSt
-		}
-		if lastDetail != "" && w >= 72 {
-			detail := ansi.Truncate(lastDetail, 24, "…")
-			right = append(right, segment{th.muted, "  " + detail})
-		}
-		right = append(right, segment{tsSt, "  " + ago(m.now, lastAt)})
-	} else if s.snap != nil {
-		right = append(right, segment{th.subtle, "  no edits yet"})
-	}
-	right = append(right, segment{lipgloss.NewStyle(), " "})
-
-	used := 6 // cursor(1) + icon(2) + num(3)
-	rightW := right.Width()
-	avail := max(w-used-rightW-1, 1)
-	pathStr := tildePath(s.display)
-	nameW := lipgloss.Width(name)
-	if avail > nameW+4 && pathStr != name {
-		pt.put(nameSt, name)
-		pt.put(th.muted, "  "+ansi.Truncate(pathStr, avail-nameW-2, "…"))
-		used += nameW + 2 + lipgloss.Width(ansi.Truncate(pathStr, avail-nameW-2, "…"))
-	} else {
-		trunc := ansi.Truncate(name, avail, "…")
-		pt.put(nameSt, trunc)
-		used += lipgloss.Width(trunc)
-	}
-	pt.put(lipgloss.NewStyle(), strings.Repeat(" ", max(w-used-rightW, 1)))
-	for _, seg := range right {
-		pt.put(seg.st, seg.s)
-	}
-	return pt.String()
 }

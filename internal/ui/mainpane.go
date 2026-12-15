@@ -43,10 +43,13 @@ type tab struct {
 	content string
 
 	problems bool
+	deletion bool
+	diffPath string
 }
 
 func (m Model) target() target {
-	if m.snap == nil {
+	snapshot := m.viewSnapshot()
+	if snapshot == nil {
 		return target{}
 	}
 	p := m.lastList
@@ -57,12 +60,12 @@ func (m Model) target() target {
 			return target{panel: p, change: cs[i], ok: true}
 		}
 	case panelSpecs:
-		if i < len(m.snap.Specs) {
-			return target{panel: p, spec: m.snap.Specs[i], ok: true}
+		if i < len(snapshot.Specs) {
+			return target{panel: p, spec: snapshot.Specs[i], ok: true}
 		}
 	case panelArchive:
-		if i < len(m.snap.Archive) {
-			return target{panel: p, change: m.snap.Archive[i], ok: true}
+		if i < len(snapshot.Archive) {
+			return target{panel: p, change: snapshot.Archive[i], ok: true}
 		}
 	}
 	return target{}
@@ -70,15 +73,21 @@ func (m Model) target() target {
 
 // pendingDeltas lists active-change delta artifacts that target a spec.
 func (m Model) pendingDeltas(specID string) []tab {
-	if m.snap == nil {
+	snapshot := m.viewSnapshot()
+	if snapshot == nil {
 		return nil
 	}
 	var tabs []tab
-	for _, c := range m.snap.Changes {
+	capability := m.nativeID(specID)
+	for _, c := range snapshot.Changes {
 		for _, a := range c.Artifacts {
-			if a.Kind == spec.KindDelta && a.Capability() == specID {
+			if a.Kind == spec.KindDelta && a.Capability() == capability {
+				label := "Δ " + m.nativeID(c.ID)
+				if m.repositoryView != nil {
+					label += " [" + m.fileSession(a.Path).branchLabel() + "]"
+				}
 				tabs = append(tabs, tab{
-					key: "Δ " + c.ID, label: "Δ " + c.ID,
+					key: "Δ " + c.ID, label: label,
 					path: a.Path, mod: a.ModTime, content: a.Content,
 				})
 			}
@@ -101,8 +110,11 @@ func (m Model) tabsFor(t target) []tab {
 			tabs = append(tabs, tab{key: a.Rel, label: a.Label(), path: a.Path, mod: a.ModTime, content: a.Content})
 		}
 	}
-	if ps := m.problemsFor(t); len(ps) > 0 {
-		tabs = append(tabs, problemsTab(ps))
+	if t.key() == m.conflictTabFor {
+		tabs = append(tabs, m.conflictTab)
+	}
+	if ps, cs := m.problemsFor(t), m.conflictsByItem[t.key()]; len(ps)+len(cs) > 0 {
+		tabs = append(tabs, m.problemsTab(ps, cs))
 	}
 	return tabs
 }
@@ -158,12 +170,13 @@ func (m *Model) syncMain() tea.Cmd {
 
 	t := m.target()
 	tb, hasTab := m.currentTab(t)
-	dirty := m.git.Dirty[tb.path]
+	dirty := m.fileSession(tb.path).git.Dirty[tb.path]
 
 	viewKey := fmt.Sprintf("%s|%s|%t", t.key(), tb.key, m.diffMode)
 	state := "loading"
-	if m.snap != nil {
-		state = fmt.Sprint(m.snap.Exists)
+	snapshot := m.viewSnapshot()
+	if snapshot != nil {
+		state = fmt.Sprint(snapshot.Exists)
 	}
 	contentKey := fmt.Sprintf("%s|%d|%s|%dx%d|%s|%t|%s|%d", viewKey, tb.mod.UnixNano(), dirty, w, vpH, m.theme.name, m.theme.isDark, state, m.problemCursor)
 	if contentKey == m.mainKey && tb.content == m.rawContent && m.vp.Width() == w && m.vp.Height() == vpH {
@@ -183,7 +196,7 @@ func (m *Model) syncMain() tea.Cmd {
 	var selectable bool
 	var cmd tea.Cmd
 	switch {
-	case m.snap != nil && !m.snap.Exists:
+	case snapshot != nil && !snapshot.Exists:
 		content = m.theme.muted.Render(fmt.Sprintf(
 			"\n  No %s/ directory in %s yet.\n  Waiting for one to appear (run `openspec init`).",
 			spec.DirName, m.root))
@@ -193,6 +206,11 @@ func (m *Model) syncMain() tea.Cmd {
 		content = m.theme.muted.Render("\n  No artifacts yet. Waiting for proposal.md…")
 	case tb.problems:
 		content = m.renderProblems(t, m.problemsFor(t), w)
+	case tb.deletion:
+		path := tb.diffPath
+		u := diffx.Unified(path, "/dev/null", tb.content, "", 3)
+		content, rows = m.colorDiff(u, path, "shared ancestor", w)
+		selectable = true
 	case m.diffMode:
 		content, rows, selectable, cmd = m.diffContent(tb, dirty, w)
 	default:
@@ -302,19 +320,20 @@ func (m Model) activityDiffTexts(entry activityEntry, verIdx int) (oldText, newT
 // metadata for it (nil unless the GitLab-style renderer produced the text),
 // whether the content is selectable, and any command needed to load the diff.
 func (m *Model) diffContent(tb tab, dirty string, width int) (string, []rowMeta, bool, tea.Cmd) {
-	if !m.git.IsRepo {
+	owner := m.fileSession(tb.path)
+	if !owner.git.IsRepo {
 		return m.theme.muted.Render("\n  Not a git repository; diff unavailable."), nil, false, nil
 	}
 	if dirty == "" {
 		return m.theme.muted.Render("\n  No uncommitted changes to " + m.relPath(tb.path) + "."), nil, false, nil
 	}
 	key := fmt.Sprintf("%s|%d|%s", tb.path, tb.mod.UnixNano(), dirty)
-	prev, havePrev := m.diffs[tb.path]
+	prev, havePrev := owner.diffs[tb.path]
 	var cmd tea.Cmd
-	if (!havePrev || prev.key != key) && !m.diffReq[key] {
-		m.diffReq[key] = true
-		sid := m.id
-		root, path := m.root, tb.path
+	if (!havePrev || prev.key != key) && !owner.diffReq[key] {
+		owner.diffReq[key] = true
+		sid := owner.id
+		root, path := owner.root, tb.path
 		untracked := dirty == "??"
 		cmd = func() tea.Msg {
 			text, err := gitx.Diff(root, path, untracked)
@@ -365,7 +384,7 @@ func (m Model) colorDiff(diff, headerPath, sourceBadge string, width int) (strin
 }
 
 func (m Model) relPath(path string) string {
-	if rel, err := filepath.Rel(m.root, path); err == nil {
+	if rel, err := filepath.Rel(m.fileSession(path).root, path); err == nil {
 		return rel
 	}
 	return path
@@ -384,7 +403,7 @@ func (m Model) renderMain(r rect) string {
 		title = "lazyopenspec"
 		header = []string{"", "", ""}
 	case t.panel == panelSpecs:
-		title = "Spec " + m.theme.bold.Render(t.spec.ID)
+		title = "Spec " + m.theme.bold.Render(m.nativeID(t.spec.ID))
 		header = m.specHeader(t.spec, w)
 	case t.change.Archived:
 		title = "Archived " + m.theme.bold.Render(t.change.Name)
@@ -435,9 +454,9 @@ func (m Model) changeHeaderRow3(c spec.Change, w int) (string, []headerHit) {
 		{"tasks", c.Has(spec.KindTasks), "tasks.md", false},
 	}
 
+	prefix, hits := m.conflictChip(targetKey(panelChanges, c.ID), w)
 	var parts []string
-	var hits []headerHit
-	col := 1 // leading space
+	col := 1 + lipgloss.Width(prefix)
 	for i, d := range defs {
 		rendered := chip(d.label, d.ok)
 		pw := lipgloss.Width(rendered)
@@ -472,7 +491,7 @@ func (m Model) changeHeaderRow3(c spec.Change, w int) (string, []headerHit) {
 		}
 		parts = append(parts, chip)
 	}
-	return " " + strings.Join(parts, "  "), hits
+	return " " + prefix + strings.Join(parts, "  "), hits
 }
 
 func (m Model) changeHeader(c spec.Change, w int) []string {
@@ -497,6 +516,9 @@ func (m Model) changeHeader(c spec.Change, w int) []string {
 		summary = "(no proposal yet)"
 	}
 	line2 := " " + th.muted.Render(summary)
+	if origin := m.originLabel(c.ID, w-1); origin != "" {
+		line2 = " " + th.muted.Render(origin+"  "+summary)
+	}
 	line3, _ := m.changeHeaderRow3(c, w)
 	return []string{line1, line2, line3}
 }
@@ -504,8 +526,8 @@ func (m Model) changeHeader(c spec.Change, w int) []string {
 func (m Model) specHeaderRow3(s spec.Spec, w int) (string, []headerHit) {
 	th := m.theme
 	stats := fmt.Sprintf("%d requirements  %d scenarios", s.Requirements, s.Scenarios)
-	line3 := " " + th.muted.Render(stats)
-	var hits []headerHit
+	prefix, hits := m.conflictChip(targetKey(panelSpecs, s.ID), w)
+	line3 := " " + prefix + th.muted.Render(stats)
 	if pending := m.pendingDeltas(s.ID); len(pending) > 0 {
 		prefix := "  " + th.modSt.Render("Δ pending: ")
 		col := lipgloss.Width(line3) + lipgloss.Width(prefix)
@@ -548,7 +570,7 @@ func (m Model) specHeader(s spec.Spec, w int) []string {
 	th := m.theme
 	title := s.Title
 	if title == "" {
-		title = s.ID
+		title = m.nativeID(s.ID)
 	}
 	line1 := spread(" "+th.bold.Render(title), th.muted.Render("edited "+ago(m.now, s.ModTime))+" ", w)
 	purpose := s.Purpose
@@ -556,6 +578,9 @@ func (m Model) specHeader(s spec.Spec, w int) []string {
 		purpose = "(no purpose)"
 	}
 	line2 := " " + th.muted.Render(purpose)
+	if origin := m.originLabel(s.ID, w-1); origin != "" {
+		line2 = " " + th.muted.Render(origin+"  "+purpose)
+	}
 	line3, _ := m.specHeaderRow3(s, w)
 	return []string{line1, line2, line3}
 }
@@ -756,7 +781,7 @@ func (m *Model) clickMainHeader(headerRow, relX int) bool {
 }
 
 func (m Model) gitMark(path string) string {
-	code, ok := m.git.Dirty[path]
+	code, ok := m.fileSession(path).git.Dirty[path]
 	if !ok {
 		return ""
 	}
