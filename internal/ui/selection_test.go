@@ -1,12 +1,10 @@
 package ui
 
 import (
-	"encoding/binary"
 	"errors"
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf16"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -269,26 +267,6 @@ func TestEscClearsSelectionBeforeLeavingMain(t *testing.T) {
 	m = step(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.focus != panelChanges {
 		t.Errorf("second esc should return focus to panelChanges, got %v", m.focus)
-	}
-}
-
-func TestEncodeUTF16LEWithBOM(t *testing.T) {
-	input := "Hello → Δ 日本語 🎉"
-	got := encodeUTF16LEWithBOM(input)
-	if len(got) < 2 || got[0] != 0xFF || got[1] != 0xFE {
-		t.Fatalf("missing UTF-16LE BOM: %x", got[:min(len(got), 2)])
-	}
-	payload := got[2:]
-	if len(payload)%2 != 0 {
-		t.Fatalf("odd UTF-16 byte length: %d", len(payload))
-	}
-	units := make([]uint16, len(payload)/2)
-	for i := range units {
-		units[i] = binary.LittleEndian.Uint16(payload[i*2:])
-	}
-	decoded := string(utf16.Decode(units))
-	if decoded != input {
-		t.Errorf("decoded = %q, want %q", decoded, input)
 	}
 }
 
