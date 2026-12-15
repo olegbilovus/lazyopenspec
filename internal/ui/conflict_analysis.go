@@ -3,7 +3,6 @@ package ui
 import (
 	"errors"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,8 +20,6 @@ type conflictInput struct {
 	top, group, head string
 }
 
-type baselineKey struct{ group, first, second string }
-
 type commonFiles struct {
 	specs  map[string]string
 	drafts map[string]map[string]string
@@ -31,7 +28,7 @@ type commonFiles struct {
 type conflictAnalysisMsg struct {
 	inputs     []conflictInput
 	report     spec.ConflictReport
-	cache      map[baselineKey]commonFiles
+	cache      *baselineCache
 	incomplete bool
 }
 
@@ -69,8 +66,7 @@ func (m *Model) analyzeConflicts() tea.Cmd {
 		return nil
 	}
 	m.analysis.busy = true
-	cache := maps.Clone(previous.cache)
-	return func() tea.Msg { return analyzeConflictInputs(inputs, cache) }
+	return func() tea.Msg { return analyzeConflictInputs(inputs, previous.cache) }
 }
 
 func (m *Model) acceptConflictAnalysis(msg conflictAnalysisMsg) {
@@ -90,66 +86,19 @@ func (m Model) conflictReport() spec.ConflictReport {
 	return spec.ConflictReport{}
 }
 
-func analyzeConflictInputs(inputs []conflictInput, cache map[baselineKey]commonFiles) conflictAnalysisMsg {
-	if cache == nil || len(cache) > 24 {
-		cache = make(map[baselineKey]commonFiles)
+func analyzeConflictInputs(inputs []conflictInput, previous *baselineCache) conflictAnalysisMsg {
+	baselines, cache, incomplete := resolveConflictBaselines(inputs, previous, baselineGit{gitx.MergeBase, readCommonFiles})
+	snapshots := make([]*spec.Snapshot, 0, len(inputs))
+	for _, input := range inputs {
+		snapshots = append(snapshots, input.snapshot)
 	}
-	msg := conflictAnalysisMsg{inputs: inputs, cache: cache}
-	var snapshots []*spec.Snapshot
-	var baselines []spec.SharedBaseline
-	for i, a := range inputs {
-		snapshots = append(snapshots, a.snapshot)
-		for _, b := range inputs[i+1:] {
-			base, ok := sharedBaseline(a, b, cache)
-			if ok {
-				baselines = append(baselines, base)
-			} else {
-				msg.incomplete = true
-			}
-		}
+	return conflictAnalysisMsg{
+		inputs: inputs, report: spec.DetectConflicts(snapshots, baselines), cache: cache, incomplete: incomplete,
 	}
-	msg.report = spec.DetectConflicts(snapshots, baselines)
-	return msg
 }
 
-func sharedBaseline(a, b conflictInput, cache map[baselineKey]commonFiles) (spec.SharedBaseline, bool) {
-	if a.group == "" || a.group != b.group || a.top == "" || b.top == "" || a.head == "" || b.head == "" {
-		return spec.SharedBaseline{}, false
-	}
-	key := baselineKey{a.group, min(a.head, b.head), max(a.head, b.head)}
-	files, ok := cache[key]
-	if !ok {
-		var err error
-		files, err = readCommonFiles(a, b)
-		if err != nil {
-			return spec.SharedBaseline{}, false
-		}
-		cache[key] = files
-	}
-	base := spec.SharedBaseline{
-		FirstRoot: a.snapshot.Root, SecondRoot: b.snapshot.Root, Specs: files.specs, Drafts: files.drafts,
-		MissingSpecs: map[string]map[string]bool{
-			a.snapshot.Root: missingSpecs(a.snapshot, files.specs),
-			b.snapshot.Root: missingSpecs(b.snapshot, files.specs),
-		},
-	}
-	return base, true
-}
-
-func readCommonFiles(a, b conflictInput) (commonFiles, error) {
-	commit := a.head
-	if a.head != b.head {
-		var err error
-		commit, err = gitx.MergeBase(a.top, a.head, b.head)
-		if err != nil {
-			return commonFiles{}, err
-		}
-	}
-	dir, err := filepath.Rel(a.top, a.snapshot.Dir)
-	if err != nil {
-		return commonFiles{}, err
-	}
-	tree, err := gitx.ReadTree(a.top, commit, filepath.ToSlash(dir), selectBaselineFile)
+func readCommonFiles(top, commit, dir string) (commonFiles, error) {
+	tree, err := gitx.ReadTree(top, commit, dir, selectBaselineFile)
 	if err != nil {
 		return commonFiles{}, err
 	}
