@@ -86,14 +86,14 @@ func (m Model) renderSessionRow(i, w int) []string {
 	}
 	if !lastAt.IsZero() {
 		tsSt := th.muted
-		if m.now.Sub(lastAt) < freshWindow {
+		if m.renderBefore(lastAt.Add(freshWindow)) {
 			tsSt = th.freshSt
 		}
 		if lastDetail != "" && w >= 72 {
 			detail := ansi.Truncate(lastDetail, 24, "…")
 			right = append(right, segment{th.muted, "  " + detail})
 		}
-		right = append(right, segment{tsSt, "  " + ago(m.now, lastAt)})
+		right = append(right, segment{tsSt, "  " + m.ageLabel(lastAt)})
 	} else if s.snap != nil {
 		right = append(right, segment{th.subtle, "  no edits yet"})
 	}

@@ -126,7 +126,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	p := tea.NewProgram(ui.New(ui.Options{
+	p := tea.NewProgram(ui.NewProgramModel(ui.Options{
 		Root:     targets[0].Root,
 		Display:  targets[0].Display,
 		Sessions: targets,

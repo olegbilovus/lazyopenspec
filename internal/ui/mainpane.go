@@ -509,7 +509,7 @@ func (m Model) changeHeader(c spec.Change, w int) []string {
 	if c.Archived {
 		right = "archived " + c.ArchivedOn
 	} else {
-		right = "edited " + ago(m.now, c.ModTime)
+		right = "edited " + m.ageLabel(c.ModTime)
 	}
 	if c.Schema != "" {
 		right = c.Schema + "  " + right
@@ -581,7 +581,7 @@ func (m Model) specHeader(s spec.Spec, w int) []string {
 	if title == "" {
 		title = m.nativeID(s.ID)
 	}
-	line1 := spread(" "+th.bold.Render(title), th.muted.Render("edited "+ago(m.now, s.ModTime))+" ", w)
+	line1 := spread(" "+th.bold.Render(title), th.muted.Render("edited "+m.ageLabel(s.ModTime))+" ", w)
 	purpose := s.Purpose
 	if purpose == "" {
 		purpose = "(no purpose)"
@@ -609,7 +609,7 @@ func (m Model) tabBarLayout(t target, w int) (string, []headerHit) {
 			active = i
 		}
 		part := st.Render(tb.label)
-		if m.now.Sub(tb.mod) < freshWindow {
+		if m.renderBefore(tb.mod.Add(freshWindow)) {
 			part = th.freshSt.Render("● ") + part
 		}
 		if mark := m.gitMark(tb.path); mark != "" {

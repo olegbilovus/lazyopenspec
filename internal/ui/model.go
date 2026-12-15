@@ -118,6 +118,7 @@ type Model struct {
 	copyUntil     time.Time
 	copySeq       int
 	renderer      *mdRenderer
+	frameTiming   *frameTiming // set only on the copy used to render a frame
 }
 
 // New constructs the root model.
@@ -210,7 +211,13 @@ func (m *Model) refreshGitFor(s *sessionState) tea.Cmd {
 
 // Update handles messages.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd, _ := m.update(msg)
+	return next, cmd
+}
+
+func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 	var cmds []tea.Cmd
+	wasLoading, oldNotice, oldMainKey := m.loading, m.copyNotice, m.mainKey
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		if m.width != msg.Width || m.height != msg.Height {
@@ -247,16 +254,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case focusedPollMsg:
 		if s := m.sessionByID(msg.sessionID); s != nil && s.snap == msg.snapshot && !s.burstScheduled {
-			return m, m.loadCmd(s, false)
+			cmd := m.loadCmd(s, false)
+			return m, cmd, redrawAll
 		}
-		return m, nil
+		return m, nil, redrawNone
 
 	case burstPollMsg:
 		if s := m.sessionByID(msg.sessionID); s != nil {
 			s.burstScheduled = false
-			return m, m.loadCmd(s, false)
+			cmd := m.loadCmd(s, false)
+			return m, cmd, redrawAll
 		}
-		return m, nil
+		return m, nil, redrawNone
 
 	case loadedMsg:
 		if s := m.sessionByID(msg.sessionID); s != nil {
@@ -276,8 +285,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cmds = append(cmds, m.burstPollCmd(s, msg.startedAt, time.Now()))
 			}
 			if !s.loadFailed && !changed {
-				return m, tea.Batch(cmds...)
+				if wasLoading == m.loading {
+					return m, tea.Batch(cmds...), redrawNone
+				}
+				return m, tea.Batch(cmds...), redrawAll
 			}
+		} else {
+			return m, nil, redrawNone
 		}
 
 	case gitMsg:
@@ -344,7 +358,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	cmds = append(cmds, m.analyzeConflicts(), m.syncMain())
-	return m, tea.Batch(cmds...)
+	if _, poll := msg.(pollMsg); poll && wasLoading == m.loading && oldNotice == m.copyNotice && oldMainKey == m.mainKey {
+		return m, tea.Batch(cmds...), redrawClock
+	}
+	return m, tea.Batch(cmds...), redrawAll
 }
 
 // applySnapshotFor swaps in a freshly loaded snapshot for session s, records

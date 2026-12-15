@@ -183,6 +183,17 @@ go build -trimpath -o bin/lazyopenspec .                # build binary
 scripts/record-demo.sh                                  # re-record docs/media/demo.gif (or .\scripts\record-demo.ps1 on Windows)
 ```
 
+### Polling performance on Windows
+
+With Node.js 22+ and `ttyd` on PATH, generate one benchmark fixture and reuse it across both builds. The Go benchmark times unchanged filesystem scans and full redraws separately. The terminal benchmark alternates the executables and emits JSON with process CPU time, elapsed idle time, and save-to-screen samples in milliseconds. Divide the sum of `cpuMs` by the sum of `wallMs` for each build to compare its idle share of one logical CPU.
+
+```powershell
+node scripts/benchmark-polling.cjs fixture "$env:TEMP/lazyopenspec-bench"
+$env:LAZYOPENSPEC_BENCH_FIXTURE = "$env:TEMP/lazyopenspec-bench"
+go test ./internal/ui -run '^$' -bench '^BenchmarkIdlePolling$' -benchmem
+node scripts/benchmark-polling.cjs compare $env:LAZYOPENSPEC_BENCH_FIXTURE ./before.exe ./after.exe
+```
+
 ## License
 
 [MIT](LICENSE)
