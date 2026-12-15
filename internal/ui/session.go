@@ -53,6 +53,7 @@ type sessionState struct {
 	loadFailed         bool
 	err                error
 	git                gitx.Status
+	dirtyDirs          map[string]string
 	gitAt              time.Time
 	gitBusy            bool            // a git read is in flight
 	gitAgain           bool            // another read was requested while busy

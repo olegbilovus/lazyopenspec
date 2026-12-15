@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -107,6 +106,7 @@ type Model struct {
 	sessionInputErr string
 	closedWorktrees map[string]bool
 	repositoryView  *repositoryView
+	viewIndex       snapshotViewIndex
 	analysis        conflictAnalysisState
 	conflictCount   int
 	conflictsByItem map[string][]spec.Conflict
@@ -282,10 +282,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case gitMsg:
 		if s := m.sessionByID(msg.sessionID); s != nil {
-			s.git = msg.status
+			branch := s.branchLabel()
+			s.setGitStatus(msg.status)
 			s.gitBusy = false
 			if msg.worktrees.Key != "" {
 				cmds = append(cmds, m.reconcileWorktrees(msg.worktrees)...)
+			} else if m.repositoryView != nil && s.group == m.group && branch != s.branchLabel() {
+				m.indexPendingDeltas()
 			}
 			if s.gitAgain {
 				s.gitAgain = false
@@ -433,12 +436,10 @@ func (m Model) changes() []spec.Change {
 	if snapshot == nil {
 		return nil
 	}
-	cs := snapshot.Changes
 	if m.sortRecent {
-		cs = append([]spec.Change(nil), cs...)
-		sort.SliceStable(cs, func(i, j int) bool { return cs[i].ModTime.After(cs[j].ModTime) })
+		return m.viewIndex.recent
 	}
-	return cs
+	return snapshot.Changes
 }
 
 func (m Model) count(p panelID) int {
@@ -605,6 +606,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.follow = !m.follow
 	case "s":
 		m.sortRecent = !m.sortRecent
+		m.indexViewSnapshot()
 		if i := m.indexOf(panelChanges, m.selected[panelChanges]); i >= 0 {
 			m.cursors[panelChanges] = i
 		}

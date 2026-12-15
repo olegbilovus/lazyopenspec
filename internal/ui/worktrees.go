@@ -120,6 +120,7 @@ func (m *Model) rebuildRepositoryView() {
 	if len(members) > 1 {
 		m.repositoryView = combineWorktrees(m.sessionState, members, m.conflictReport().Drafts)
 	}
+	m.indexViewSnapshot()
 	m.indexConflicts()
 	for _, panel := range []panelID{panelChanges, panelSpecs} {
 		id := m.selected[panel]

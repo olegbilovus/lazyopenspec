@@ -73,27 +73,7 @@ func (m Model) target() target {
 
 // pendingDeltas lists active-change delta artifacts that target a spec.
 func (m Model) pendingDeltas(specID string) []tab {
-	snapshot := m.viewSnapshot()
-	if snapshot == nil {
-		return nil
-	}
-	var tabs []tab
-	capability := m.nativeID(specID)
-	for _, c := range snapshot.Changes {
-		for _, a := range c.Artifacts {
-			if a.Kind == spec.KindDelta && a.Capability() == capability {
-				label := "Δ " + m.nativeID(c.ID)
-				if m.repositoryView != nil {
-					label += " [" + m.fileSession(a.Path).branchLabel() + "]"
-				}
-				tabs = append(tabs, tab{
-					key: "Δ " + c.ID, label: label,
-					path: a.Path, mod: a.ModTime, content: a.Content,
-				})
-			}
-		}
-	}
-	return tabs
+	return m.viewIndex.pending[m.nativeID(specID)]
 }
 
 func (m Model) tabsFor(t target) []tab {

@@ -616,7 +616,12 @@ func (m Model) renderRow(p panelID, i, w int, sel, active bool) string {
 		}
 		right := m.changeListRight(p, c, w)
 		right = m.withConflictMarker(right, targetKey(p, c.ID), w)
-		putLabeled(pt, w, used, label, nameSt, m.dirMark(c.Dir), m.dirMarkStyle(c.Dir), right)
+		mark := m.fileSession(c.Dir).dirtyDirs[c.Dir]
+		markStyle := m.theme.modSt
+		if mark == "+" {
+			markStyle = m.theme.addSt
+		}
+		putLabeled(pt, w, used, label, nameSt, mark, markStyle, right)
 
 	case panelSpecs:
 		snapshot := m.viewSnapshot()
@@ -796,36 +801,6 @@ func (m Model) freshStyle(t time.Time) lipgloss.Style {
 		return m.theme.freshSt
 	}
 	return m.theme.warmSt
-}
-
-// dirMark summarizes git status for files under a change dir.
-func (m Model) dirMark(dir string) string {
-	prefix := dir + string(filepath.Separator)
-	untracked, modified := false, false
-	for path, code := range m.fileSession(dir).git.Dirty {
-		if !strings.HasPrefix(path, prefix) {
-			continue
-		}
-		if code == "??" {
-			untracked = true
-		} else {
-			modified = true
-		}
-	}
-	switch {
-	case modified:
-		return "M"
-	case untracked:
-		return "+"
-	}
-	return ""
-}
-
-func (m Model) dirMarkStyle(dir string) lipgloss.Style {
-	if m.dirMark(dir) == "+" {
-		return m.theme.addSt
-	}
-	return m.theme.modSt
 }
 
 func (m Model) fileMark(path string) string {
