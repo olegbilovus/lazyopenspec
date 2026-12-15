@@ -216,6 +216,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		if m.width != msg.Width || m.height != msg.Height {
+			m.clearSelection()
+		}
 		m.width, m.height = msg.Width, msg.Height
 		m.clampAll()
 		m.clampSessionCursor()
@@ -486,7 +489,7 @@ func (m *Model) clampAll() {
 	g := m.geometry()
 	for p := range panelID(numLists) {
 		n := m.count(p)
-		h := g.panels[p].h - 2
+		h := g.listContent(p).h
 		c := clamp(m.cursors[p], 0, max(n-1, 0))
 		off := m.offsets[p]
 		if c < off {
@@ -812,7 +815,7 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
 		return
 	}
 	g := m.geometry()
-	if !m.sel.dragging && g.main.contains(mouse.X, mouse.Y) && mouse.Y == g.main.y+4 {
+	if !m.sel.dragging && g.main.contains(mouse.X, mouse.Y) && mouse.Y == g.detail().tabRow {
 		m.fromActivity = false
 		m.activeActivity = activityRowID{}
 		m.cycleTab(delta)
@@ -872,13 +875,14 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 	}
 	g := m.geometry()
 	if g.main.contains(mouse.X, mouse.Y) {
+		detail := g.detail()
 		m.clearSelection()
 		m.setFocus(panelMain)
-		if headerRow := mouse.Y - g.main.y; headerRow == 3 || headerRow == 4 {
-			m.clickMainHeader(headerRow, mouse.X-(g.main.x+1))
+		if mouse.Y == detail.metadataRow || mouse.Y == detail.tabRow {
+			m.clickMainHeader(detail, mouse.Y, mouse.X-detail.viewport.x)
 			return
 		}
-		vp := m.mainViewportRect()
+		vp := detail.viewport
 		if vp.contains(mouse.X, mouse.Y) && m.onProblemsTab() {
 			m.clickProblemRow(mouse.Y)
 			return
@@ -891,13 +895,18 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 	}
 	m.clearSelection()
 	for p := range panelID(numLists) {
+		if g.sections[p].contains(mouse.X, mouse.Y) {
+			m.setFocus(p)
+			return
+		}
 		r := g.panels[p]
 		if !r.contains(mouse.X, mouse.Y) {
 			continue
 		}
-		row := mouse.Y - r.y - 1
+		content := g.listContent(p)
+		row := mouse.Y - content.y
 		item := false
-		if row >= 0 && row < r.h-2 {
+		if row >= 0 && row < content.h {
 			if i := m.offsets[p] + row; i < m.count(p) {
 				m.cursors[p] = i
 				item = true
@@ -906,7 +915,7 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 		m.clampAll()
 		m.setFocus(p)
 		if item {
-			m.clickListConflict(p, r, mouse.X)
+			m.clickListConflict(p, content, mouse.X)
 		}
 		return
 	}

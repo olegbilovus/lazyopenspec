@@ -19,9 +19,12 @@ func (m Model) render() string {
 		return ""
 	}
 	g := m.geometry()
+	main := m.renderMain(g.main, g.detail())
 	var body string
 	if m.zoom {
-		body = m.renderMain(g.main)
+		body = main
+	} else if g.compactLists {
+		body = m.renderCompactLists(g) + main
 	} else {
 		panels := make([]string, 0, numLists)
 		for p := range panelID(numLists) {
@@ -31,9 +34,9 @@ func (m Model) render() string {
 		}
 		side := lipgloss.JoinVertical(lipgloss.Left, panels...)
 		if g.portrait {
-			body = lipgloss.JoinVertical(lipgloss.Left, side, m.renderMain(g.main))
+			body = lipgloss.JoinVertical(lipgloss.Left, side, main)
 		} else {
-			body = lipgloss.JoinHorizontal(lipgloss.Top, side, m.renderMain(g.main))
+			body = lipgloss.JoinHorizontal(lipgloss.Top, side, main)
 		}
 	}
 	switch {
@@ -77,9 +80,9 @@ func (m Model) renderHeaderWithPill() (string, int, int) {
 	snapshot := m.viewSnapshot()
 	appPart := th.title.Render(" lazyopenspec")
 	pillX0, pillX1 := 0, 0
+	pill := ""
 	if len(m.sessions) > 1 {
 		otherUnread := m.otherUnreadCount()
-		var pill string
 		if otherUnread > 0 {
 			pill = th.freshSt.Render(fmt.Sprintf("[%d/%d · +%d new]", m.active+1, len(m.sessions), otherUnread))
 		} else {
@@ -94,10 +97,12 @@ func (m Model) renderHeaderWithPill() (string, int, int) {
 		left = append(left, m.conflictLabel(m.conflictCount))
 	}
 	// Errors come first so a long path or narrow terminal never hides them.
+	errors := 0
 	if snapshot != nil {
-		if n := snapshot.ErrorCount(); n > 0 {
-			left = append(left, th.remSt.Render("✗ "+plural(n, "error")))
-		}
+		errors = snapshot.ErrorCount()
+	}
+	if errors > 0 {
+		left = append(left, th.remSt.Render("✗ "+plural(errors, "error")))
 	}
 	pathIndex := len(left)
 	left = append(left, "")
@@ -144,22 +149,66 @@ func (m Model) renderHeaderWithPill() (string, int, int) {
 	right = append(right, live+" "+th.muted.Render(status)+" ")
 	rightStr := strings.Join(right, sep)
 	available := m.width - lipgloss.Width(strings.Join(left, sep)) - lipgloss.Width(rightStr) - 1
-	left[pathIndex] = th.bold.Render(compactPath(tildePath(shown), available))
-	if pillX1 > pillX0 {
-		maxL := max(m.width-lipgloss.Width(rightStr)-1, 0)
-		if pillX0 >= maxL {
+	path := compactPath(tildePath(shown), available)
+	if available < lipgloss.Width(path) {
+		return m.renderCompactStatus(path, pill, errors, left[pathIndex+1:], right)
+	}
+	left[pathIndex] = th.bold.Render(path)
+	return spread(strings.Join(left, sep), rightStr, m.width), pillX0, pillX1
+}
+
+func (m Model) renderCompactStatus(name, pill string, errors int, optional, right []string) (string, int, int) {
+	parts := make([]string, 0, 3)
+	if pill != "" {
+		parts = append(parts, pill)
+	}
+	if m.conflictCount > 0 {
+		parts = append(parts, m.conflictLabel(m.conflictCount))
+	}
+	if errors > 0 {
+		parts = append(parts, m.theme.remSt.Render("✗ "+plural(errors, "error")))
+	}
+	remaining := m.width - 1 - lipgloss.Width(strings.Join(parts, "  "))
+	if len(parts) > 0 {
+		remaining -= 2
+	}
+	if remaining < min(8, lipgloss.Width(name)) {
+		parts = parts[:0]
+		if pill != "" {
+			pill = m.theme.renSt.Render(fmt.Sprintf("[%d/%d]", m.active+1, len(m.sessions)))
+			parts = append(parts, pill)
+		}
+		if m.conflictCount > 0 {
+			parts = append(parts, m.theme.remSt.Render(fmt.Sprintf("!%d", m.conflictCount)))
+		}
+		if errors > 0 {
+			parts = append(parts, m.theme.remSt.Render(fmt.Sprintf("✗%d", errors)))
+		}
+		remaining = m.width - 3 - lipgloss.Width(strings.Join(parts, "  "))
+	}
+	line := " " + ansi.Truncate(m.theme.bold.Render(name), max(1, remaining), "…")
+	pillX0, pillX1 := 0, 0
+	if pill != "" {
+		pillX0 = lipgloss.Width(line) + 2
+		pillX1 = pillX0 + lipgloss.Width(pill)
+		if pillX1 > m.width {
 			pillX0, pillX1 = 0, 0
-		} else if pillX1 > maxL {
-			pillX1 = maxL
 		}
 	}
-	return spread(strings.Join(left, sep), rightStr, m.width), pillX0, pillX1
+	for _, group := range [][]string{parts, right, optional} {
+		for _, part := range group {
+			if lipgloss.Width(line)+2+lipgloss.Width(part) <= m.width {
+				line += "  " + part
+			}
+		}
+	}
+	return ansi.Truncate(line, m.width, ""), pillX0, pillX1
 }
 
 func (m Model) renderFooter() string {
 	th := m.theme
 	if m.err != nil {
-		return th.remSt.Render(" error: " + m.err.Error())
+		return ansi.Truncate(th.remSt.Render(" error: "+m.err.Error()), m.width, "…")
 	}
 	hint := func(k, d string) string { return th.key.Render(k) + " " + th.keyDesc.Render(d) }
 	var hints []string
@@ -167,7 +216,7 @@ func (m Model) renderFooter() string {
 	case panelMain:
 		hints = []string{hint("j/k", "scroll"), hint("[ ]", "tab"), hint("d", "diff")}
 		if m.onProblemsTab() {
-			hints = []string{hint("j/k", "select"), hint("enter", "open file"), hint("[ ]", "tab")}
+			hints = []string{hint("enter", "open file"), hint("j/k", "select"), hint("[ ]", "tab")}
 		}
 		if m.fromActivity && m.diffMode {
 			if m.diffTotal {
@@ -180,18 +229,18 @@ func (m Model) renderFooter() string {
 			hints = append(hints, hint("e", "edit"))
 		}
 		if m.sel.hasRange() {
-			hints = append(hints, hint("y", "copy"), hint("esc", "clear"))
+			hints = append([]string{hint("y", "copy"), hint("esc", "clear")}, hints...)
 		} else {
 			hints = append(hints, hint("esc", "back"))
 		}
 	case panelActivity:
-		hints = []string{hint("j/k", "move"), hint("d", "diff")}
+		hints = []string{hint("j/k", "move"), hint("enter", "jump"), hint("d", "diff")}
 		if m.diffMode && m.diffTotal {
 			hints = append(hints, hint("D", "step"))
 		} else {
 			hints = append(hints, hint("D", "total"))
 		}
-		hints = append(hints, hint("enter", "jump"), hint("c", "clear"))
+		hints = append(hints, hint("c", "clear"))
 	default:
 		hints = []string{hint("j/k", "move"), hint("enter", "read"), hint("[ ]", "tab"), hint("d", "diff")}
 		if m.canEdit {
@@ -201,12 +250,43 @@ func (m Model) renderFooter() string {
 			hints = append(hints, hint("s", "sort"))
 		}
 	}
-	hints = append(hints, hint("x", "sessions"), hint("f", "follow"), hint("z", "zoom"), hint("?", "help"), hint("q", "quit"))
-	left := " " + strings.Join(hints, "  ")
+	help := hint("?", "help")
+	hints = append(hints, hint("x", "sessions"), hint("f", "follow"), hint("z", "zoom"), hint("q", "quit"))
+	var feedback string
 	if m.copyNotice != "" && (m.copyUntil.IsZero() || m.now.Before(m.copyUntil)) {
-		return spread(left, th.addSt.Render(m.copyNotice)+" ", m.width)
+		feedback = ansi.Truncate(th.addSt.Render(m.copyNotice)+" ", m.width, "…")
+		if lipgloss.Width(feedback) >= m.width {
+			return feedback
+		}
 	}
-	return ansi.Truncate(left, m.width, "…")
+	budget := m.width - lipgloss.Width(feedback)
+	if feedback != "" {
+		budget--
+	}
+	left := joinFooterHints(hints, help, max(budget, 0))
+	if feedback != "" {
+		return spread(left, feedback, m.width)
+	}
+	return left
+}
+
+func joinFooterHints(hints []string, help string, width int) string {
+	if lipgloss.Width(help) > width {
+		return ""
+	}
+	left := " "
+	used := 1 + lipgloss.Width(help)
+	for _, h := range hints {
+		cells := lipgloss.Width(h) + 2
+		if used+cells <= width {
+			left += h + "  "
+			used += cells
+		}
+	}
+	if used > width {
+		return help
+	}
+	return left + help
 }
 
 func (m *Model) openHelpOverlay() {
@@ -409,17 +489,52 @@ func (m Model) renderPanel(p panelID, r rect) string {
 		footer = th.muted.Render(fmt.Sprintf("%d of %d", m.cursors[p]+1, n))
 	}
 
-	w, h := r.w-2, r.h-2
+	rows := m.listRows(p, r.w-2, r.h-2)
+	return box(th, title, footer, strings.Join(rows, "\n"), r.w, r.h, focused)
+}
+
+func (m Model) renderCompactLists(g geometry) string {
+	if g.sections[0].h == 0 {
+		return ""
+	}
+	var out strings.Builder
+	active := g.activeList
+	for p, r := range g.sections {
+		label := fmt.Sprintf("[%d] %s", p+1, panelTitles[p])
+		if r.w < lipgloss.Width(label) {
+			label = fmt.Sprintf("%d %s", p+1, panelTitles[p])
+		}
+		style := m.theme.muted
+		if panelID(p) == active {
+			style = m.theme.title
+		}
+		out.WriteString(fit(style.Render(label), r.w))
+	}
+	out.WriteByte('\n')
+	r := g.panels[active]
+	rows := m.listRows(active, r.w, r.h)
+	for i := range r.h {
+		if i < len(rows) {
+			out.WriteString(fit(rows[i], r.w))
+		}
+		out.WriteByte('\n')
+	}
+	return out.String()
+}
+
+func (m Model) listRows(p panelID, w, h int) []string {
+	n := m.count(p)
 	var rows []string
 	if n == 0 {
-		rows = append(rows, " "+th.subtle.Render(emptyText(p, m.viewSnapshot())))
+		rows = append(rows, " "+m.theme.subtle.Render(emptyText(p, m.viewSnapshot())))
 	}
 	for i := m.offsets[p]; i < min(n, m.offsets[p]+h); i++ {
 		sel := i == m.cursors[p]
-		active := sel && (focused || (p == m.lastList && m.focus == panelMain))
+		active := sel && (m.focus == p || (m.focus == panelMain &&
+			((m.fromActivity && p == panelActivity) || (!m.fromActivity && p == m.lastList))))
 		rows = append(rows, m.renderRow(p, i, w, sel, active))
 	}
-	return box(th, title, footer, strings.Join(rows, "\n"), r.w, r.h, focused)
+	return rows
 }
 
 func emptyText(p panelID, snap *spec.Snapshot) string {

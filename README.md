@@ -125,7 +125,7 @@ Moves the selection to whatever changed most recently in the active session and 
 
 ### Vertical stack / portrait mode (`v` / `--portrait`)
 
-Matches lazygit's `portraitMode`: in tall, narrow panes (84 columns or fewer and 46 rows or more), the list panels stack above the main pane taking a third of the height, and the main pane gets full width below. When vertical space is tight, unfocused panels squash to a single row (or title-only) while the focused panel expands.
+In Auto mode, the lists stack above the full-width preview at 84 columns or fewer and return to the side when the terminal widens. In short splits, a clickable section switcher and the active list share the screen with the live preview. Use `--portrait always` or `--portrait never` to start with a fixed layout, or press `v` to switch layouts manually.
 
 ## Keys & Mouse
 

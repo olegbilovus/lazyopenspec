@@ -15,10 +15,21 @@ func (r rect) contains(x, y int) bool {
 
 // geometry is the screen layout for one frame. Panel rects include borders.
 type geometry struct {
-	body     rect // everything between the header and footer
-	panels   [numLists]rect
-	main     rect
-	portrait bool // side panels stacked above the main pane
+	body         rect // everything between the header and footer
+	panels       [numLists]rect
+	sections     [numLists]rect // section buttons in compact portrait
+	main         rect
+	portrait     bool // side panels stacked above the main pane
+	compactLists bool
+	activeList   panelID
+}
+
+func (g geometry) listContent(p panelID) rect {
+	r := g.panels[p]
+	if g.compactLists {
+		return r
+	}
+	return rect{r.x + 1, r.y + 1, max(r.w-2, 0), max(r.h-2, 0)}
 }
 
 const (
@@ -36,11 +47,7 @@ const (
 	PortraitNever  PortraitMode = "never"
 )
 
-// lazygit's defaults for gui.portraitModeAutoMaxWidth / portraitModeAutoMinHeight.
-const (
-	portraitAutoMaxWidth  = 84
-	portraitAutoMinHeight = 46
-)
+const portraitAutoMaxWidth = 84
 
 // ParsePortraitMode validates a --portrait flag value.
 func ParsePortraitMode(s string) (PortraitMode, bool) {
@@ -58,7 +65,7 @@ func (m Model) portrait() bool {
 	case PortraitNever:
 		return false
 	default:
-		return m.width <= portraitAutoMaxWidth && m.height >= portraitAutoMinHeight
+		return m.width <= portraitAutoMaxWidth
 	}
 }
 
@@ -79,13 +86,30 @@ func (m Model) geometry() geometry {
 		g.main = rect{0, headerRows + side.h, m.width, bodyH - side.h}
 	}
 
+	if m.zoom {
+		g.main = g.body
+		return g
+	}
+	if g.portrait && side.h < numLists-1+3 {
+		g.compactLists = true
+		if side.h > 0 {
+			for i := range g.sections {
+				x0, x1 := i*side.w/numLists, (i+1)*side.w/numLists
+				g.sections[i] = rect{x0, side.y, x1 - x0, 1}
+			}
+			active := m.sideFocus()
+			if m.focus == panelMain && m.fromActivity {
+				active = panelActivity
+			}
+			g.activeList = active
+			g.panels[active] = rect{side.x, side.y + 1, side.w, side.h - 1}
+		}
+		return g
+	}
 	y := side.y
 	for i, h := range m.sideHeights(side.h) {
 		g.panels[i] = rect{side.x, y, side.w, h}
 		y += h
-	}
-	if m.zoom {
-		g.main = g.body
 	}
 	return g
 }
@@ -130,6 +154,12 @@ func (m Model) sideHeights(total int) [numLists]int {
 		squashed = squashedTall
 	}
 	focused := m.sideFocus()
+	if total < numLists {
+		for i := range total {
+			heights[(focused+panelID(i))%numLists] = squashedShort
+		}
+		return heights
+	}
 	for i := range heights {
 		heights[i] = squashed
 	}
@@ -226,13 +256,42 @@ func fit(s string, w int) string {
 }
 
 func (m Model) mainViewportRect() rect {
-	g := m.geometry()
-	return rect{
-		x: g.main.x + 1,
-		y: g.main.y + 1 + mainChromeRows,
-		w: max(g.main.w-2, 0),
-		h: max(g.main.h-2-mainChromeRows, 0),
+	return m.geometry().detail().viewport
+}
+
+type detailLayout struct {
+	viewport    rect
+	metadataRow int
+	tabRow      int
+	compact     bool
+}
+
+func (g geometry) detail() detailLayout {
+	const minDocumentRows = 8
+	r := g.main
+	innerH := max(r.h-2, 0)
+	d := detailLayout{metadataRow: -1, tabRow: -1}
+	header := min(mainChromeRows, innerH)
+	top := r.y + 1
+	d.compact = g.portrait && innerH < mainChromeRows+minDocumentRows
+	if d.compact {
+		header = clamp(innerH-1, 0, 2)
+		if header == 2 {
+			d.metadataRow = top
+		}
+		if header > 0 {
+			d.tabRow = top + header - 1
+		}
+	} else {
+		if header >= 3 {
+			d.metadataRow = top + 2
+		}
+		if header >= 4 {
+			d.tabRow = top + 3
+		}
 	}
+	d.viewport = rect{r.x + 1, top + header, max(r.w-2, 0), innerH - header}
+	return d
 }
 
 func clamp(v, lo, hi int) int {

@@ -1,0 +1,143 @@
+package ui
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/olegbilovus/lazyopenspec/internal/diffx"
+	"github.com/olegbilovus/lazyopenspec/internal/gitx"
+	"github.com/olegbilovus/lazyopenspec/internal/spec"
+)
+
+func TestCompactStatusControls(t *testing.T) {
+	root, other := problemRepo(t), t.TempDir()
+	snap, err := spec.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(Options{Sessions: []SessionTarget{
+		{Root: root, Display: filepath.Join(root, "開発", "検証-repository")},
+		{Root: other, Display: other},
+	}})
+	m = step(t, m, tea.WindowSizeMsg{Width: 60, Height: 16})
+	m = step(t, m, loadedMsg{sessionID: m.sessions[0].id, snap: snap})
+	m.conflictCount = 3
+	header, x0, x1 := m.renderHeaderWithPill()
+	for _, want := range []string{"検証-repository", "3 conflicts", "✗ 1 error"} {
+		if !strings.Contains(ansi.Strip(header), want) {
+			t.Errorf("header %q missing %q", ansi.Strip(header), want)
+		}
+	}
+	if got := ansi.Strip(ansi.Cut(header, x0, x1)); got != "[1/2]" {
+		t.Fatalf("session hit [%d,%d) covers %q in %q", x0, x1, got, ansi.Strip(header))
+	}
+	m = step(t, m, tea.MouseClickMsg{X: x0, Y: 0, Button: tea.MouseLeft})
+	if !m.showSessions {
+		t.Fatal("clicking the compact session badge should open the switcher")
+	}
+	m = step(t, m, key("esc"))
+	m = selectChange(t, m, "bad")
+	m.tabs[m.target().key()] = problemsTabKey
+	m = step(t, m, key("0"))
+	m = step(t, m, tea.WindowSizeMsg{Width: 30, Height: 16})
+	if got := ansi.Strip(m.renderFooter()); !strings.Contains(got, "enter open file") ||
+		!strings.Contains(got, "? help") || strings.Contains(got, "…") {
+		t.Fatalf("expected whole Problems and Help hints, got %q", got)
+	}
+	m.copyNotice = "Copied 5 chars"
+	if got := ansi.Strip(m.renderFooter()); !strings.Contains(got, "Copied 5 chars") || !strings.Contains(got, "? help") {
+		t.Fatalf("expected copy feedback and Help, got %q", got)
+	}
+	m.err = errors.New("reload failed")
+	if got := ansi.Strip(m.renderFooter()); !strings.Contains(got, "reload failed") {
+		t.Fatalf("expected error feedback, got %q", got)
+	}
+}
+
+func TestCompactDetailClickTargets(t *testing.T) {
+	m := selectChange(t, repoModel(t, problemRepo(t), 60, 16), "bad")
+	m.copyClipboard = func(string) tea.Cmd { return nil }
+	d := m.geometry().detail()
+	visible := strings.Split(ansi.Strip(m.View().Content), "\n")
+	if !d.compact || d.viewport.h != 6 || !strings.Contains(visible[d.metadataRow], "✗") ||
+		!strings.Contains(visible[d.tabRow], "proposal.md") {
+		t.Fatalf("expected compact diagnostics, tabs and six document rows, got %+v\n%s", d, strings.Join(visible, "\n"))
+	}
+	_, hits := m.compactDetailMetadata(m.target(), d.viewport.w)
+	m = step(t, m, tea.MouseClickMsg{X: d.viewport.x + hits[0].x0, Y: d.metadataRow, Button: tea.MouseLeft})
+	if !m.onProblemsTab() || m.focus != panelMain {
+		t.Fatal("clicking the visible problem chip should focus Problems")
+	}
+	row := d.viewport.y + m.problemFirst[0] - m.vp.YOffset()
+	m = step(t, m, tea.MouseClickMsg{X: d.viewport.x + 1, Y: row, Button: tea.MouseLeft})
+	if m.onProblemsTab() {
+		t.Fatal("clicking a problem row should open its artifact")
+	}
+	before, _ := m.currentTab(m.target())
+	m = step(t, m, tea.MouseWheelMsg{X: d.viewport.x + 1, Y: d.tabRow, Button: tea.MouseWheelDown})
+	after, _ := m.currentTab(m.target())
+	if before.key == after.key {
+		t.Fatal("wheel over the compact tab bar should cycle tabs")
+	}
+	m = step(t, m, key("]"))
+	m = step(t, m, tea.MouseClickMsg{X: d.viewport.x + 1, Y: d.viewport.y + 1, Button: tea.MouseLeft})
+	if !m.sel.dragging {
+		t.Fatal("the compact document viewport should accept drag selection")
+	}
+
+	m = selectChange(t, fixtureModel(t, 60, 16), "harden-session-security")
+	d = m.geometry().detail()
+	_, hits = m.tabBarLayout(m.target(), d.viewport.w)
+	for _, hit := range hits {
+		if hit.delta > 0 {
+			m = step(t, m, tea.MouseClickMsg{X: d.viewport.x + hit.x0, Y: d.tabRow, Button: tea.MouseLeft})
+			if tab, _ := m.currentTab(m.target()); tab.key == "proposal.md" {
+				t.Fatal("compact overflow click did not advance to the next tab")
+			}
+			return
+		}
+	}
+	t.Fatal("test requires compact tab overflow")
+}
+
+func TestResizeKeepsCurrentDiff(t *testing.T) {
+	m := fixtureModel(t, 85, 24)
+	m = selectChange(t, m, "harden-session-security")
+	m = step(t, m, key("]"))
+	m = step(t, m, key("0"))
+	current, ok := m.currentTab(m.target())
+	if !ok {
+		t.Fatal("test requires a selected artifact")
+	}
+	const dirty = " M"
+	m = step(t, m, gitMsg{sessionID: m.id, status: gitx.Status{IsRepo: true, Dirty: map[string]string{current.path: dirty}}})
+	m = step(t, m, key("d"))
+	if !m.diffMode {
+		t.Fatal("test requires a diff for a selected artifact")
+	}
+	diff := diffx.Unified("a", "b", "before\n", strings.Repeat("changed line with enough content to wrap in side-by-side mode\n", 50), 3)
+	m = step(t, m, diffMsg{sessionID: m.id, path: current.path, key: fmt.Sprintf("%s|%d|%s", current.path, current.mod.UnixNano(), dirty), text: diff})
+	m.vp.GotoBottom()
+	if m.vp.YOffset() == 0 {
+		t.Fatal("test requires a nonzero offset in the rendered diff")
+	}
+	item := m.target().key()
+	for _, size := range [][2]int{{84, 24}, {60, 16}, {85, 24}} {
+		oldOffset := m.vp.YOffset()
+		m = step(t, m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		tab, _ := m.currentTab(m.target())
+		if m.focus != panelMain || m.target().key() != item || tab.key != current.key || !m.diffMode {
+			t.Fatalf("resize to %v changed the current view", size)
+		}
+		want := min(oldOffset, max(m.vp.TotalLineCount()-m.vp.Height(), 0))
+		if m.vp.YOffset() != want {
+			t.Fatalf("resize to %v gave offset %d, want %d", size, m.vp.YOffset(), want)
+		}
+	}
+}

@@ -110,7 +110,7 @@ func (m *Model) clickListConflict(p panelID, r rect, x int) {
 		return
 	}
 	t := m.target()
-	if n := len(m.conflictsByItem[t.key()]); n > 0 && x >= r.x+r.w-1-ansi.StringWidth(conflictMarkerText(n, r.w-2)) && x < r.x+r.w-1 {
+	if n := len(m.conflictsByItem[t.key()]); n > 0 && x >= r.x+r.w-ansi.StringWidth(conflictMarkerText(n, r.w)) && x < r.x+r.w {
 		m.tabs[t.key()] = problemsTabKey
 		m.setFocus(panelMain)
 	}

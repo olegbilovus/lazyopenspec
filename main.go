@@ -89,7 +89,7 @@ func resolveTheme(flagVal, envVal string) (string, error) {
 func main() {
 	interval := flag.Duration("interval", 400*time.Millisecond, "how often to poll openspec/ for edits")
 	follow := flag.Bool("follow", false, "start in follow mode (jump to whatever changes)")
-	portrait := flag.String("portrait", "auto", "stack panels above the main pane like lazygit's portraitMode: auto (when <=84 cols and >=46 rows), always, never")
+	portrait := flag.String("portrait", "auto", "stack panels above the main pane: auto (84 columns or fewer), always, never")
 	themeFlag := flag.String("theme", "", "color theme: "+strings.Join(ui.ThemeNames(), ", ")+" (default: default, or $LAZYOPENSPEC_THEME)")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Usage = func() {

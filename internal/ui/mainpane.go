@@ -161,8 +161,8 @@ func (m Model) mainInner() (w, h int) {
 // changes. Scroll position is kept per target/tab so live edits to the file
 // being read don't yank the view back to the top.
 func (m *Model) syncMain() tea.Cmd {
-	w, h := m.mainInner()
-	vpH := max(h-mainChromeRows, 0)
+	viewport := m.mainViewportRect()
+	w, vpH := viewport.w, viewport.h
 
 	if entry, verIdx, ok := m.currentActivityVersion(); ok {
 		return m.syncMainActivity(entry, verIdx, w, vpH)
@@ -391,8 +391,8 @@ func (m Model) relPath(path string) string {
 }
 
 // renderMain draws the main pane: item header, tab bar, and viewport.
-func (m Model) renderMain(r rect) string {
-	w := max(r.w-2, 0)
+func (m Model) renderMain(r rect, layout detailLayout) string {
+	w := layout.viewport.w
 	t := m.target()
 	focused := m.focus == panelMain
 
@@ -404,17 +404,30 @@ func (m Model) renderMain(r rect) string {
 		header = []string{"", "", ""}
 	case t.panel == panelSpecs:
 		title = "Spec " + m.theme.bold.Render(m.nativeID(t.spec.ID))
-		header = m.specHeader(t.spec, w)
 	case t.change.Archived:
 		title = "Archived " + m.theme.bold.Render(t.change.Name)
-		header = m.changeHeader(t.change, w)
 	default:
 		title = "Change " + m.theme.bold.Render(t.change.ID)
-		header = m.changeHeader(t.change, w)
 	}
-
-	lines := append(header, m.tabBar(t, w), m.theme.subtle.Render(strings.Repeat("─", w)))
-	body := strings.Join(lines, "\n") + "\n" + m.vp.View()
+	if layout.compact {
+		header = header[:0]
+		if layout.metadataRow >= 0 {
+			line, _ := m.compactDetailMetadata(t, w)
+			header = append(header, line)
+		}
+		if layout.tabRow >= 0 {
+			header = append(header, m.tabBar(t, w))
+		}
+	} else {
+		switch {
+		case t.ok && t.panel == panelSpecs:
+			header = m.specHeader(t.spec, w)
+		case t.ok:
+			header = m.changeHeader(t.change, w)
+		}
+		header = append(header, m.tabBar(t, w), m.theme.subtle.Render(strings.Repeat("─", w)))
+	}
+	body := strings.Join(append(header, m.vp.View()), "\n")
 
 	footer := ""
 	if m.vp.TotalLineCount() > m.vp.Height() {
@@ -423,14 +436,30 @@ func (m Model) renderMain(r rect) string {
 	return box(m.theme, title, footer, body, r.w, r.h, focused)
 }
 
-// headerHit is one clickable display-column region [x0, x1) on row 3 or row 4
-// of the main pane header, relative to g.main.x + 1.
+// headerHit is a clickable display-column range relative to the inner pane.
 type headerHit struct {
 	x0, x1          int
 	tabKey          string // direct tab key to select
 	delta           int    // -1 / +1 for overflow arrows ‹ / ›
 	cycleSpec       bool   // true for '✓ specs' chip: open first or cycle next delta tab
 	toggleDiffTotal bool   // true for right-aligned '[diff: ...]' badge in Activity diff mode
+}
+
+func (m Model) compactDetailMetadata(t target, w int) (string, []headerHit) {
+	if !t.ok {
+		return "", nil
+	}
+	conflict, hits := m.conflictChip(t.key(), w)
+	line := " " + conflict
+	if ps := m.problemsFor(t); len(ps) > 0 {
+		chip := m.problemChip(ps)
+		x0 := lipgloss.Width(line)
+		if x0 < w {
+			hits = append(hits, headerHit{x0: x0, x1: min(x0+lipgloss.Width(chip), w), tabKey: problemsTabKey})
+			line += chip
+		}
+	}
+	return line, hits
 }
 
 func (m Model) changeHeaderRow3(c spec.Change, w int) (string, []headerHit) {
@@ -733,26 +762,26 @@ func (m *Model) selectSpecDeltaTab(t target) bool {
 	return true
 }
 
-// clickMainHeader handles a left-click on row 3 (status chips / pending deltas)
-// or row 4 (file/delta tabs and overflow arrows) of the main pane header.
-func (m *Model) clickMainHeader(headerRow, relX int) bool {
+func (m *Model) clickMainHeader(layout detailLayout, y, relX int) bool {
 	t := m.target()
 	if !t.ok || relX < 0 {
 		return false
 	}
-	w, _ := m.mainInner()
+	w := layout.viewport.w
 	if w <= 0 || relX >= w {
 		return false
 	}
 	var hits []headerHit
-	switch headerRow {
-	case 3:
-		if t.panel == panelSpecs {
+	switch y {
+	case layout.metadataRow:
+		if layout.compact {
+			_, hits = m.compactDetailMetadata(t, w)
+		} else if t.panel == panelSpecs {
 			_, hits = m.specHeaderRow3(t.spec, w)
 		} else {
 			_, hits = m.changeHeaderRow3(t.change, w)
 		}
-	case 4:
+	case layout.tabRow:
 		_, hits = m.tabBarLayout(t, w)
 	default:
 		return false
