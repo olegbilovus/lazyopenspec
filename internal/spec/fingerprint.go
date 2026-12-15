@@ -64,6 +64,10 @@ type inventoryWalk struct {
 
 func (w inventoryWalk) directory(path []byte, root bool) error {
 	w.visit(path, stamp{mode: fs.ModeDir}) // directory presence only
+	return w.directoryEntries(path, root)
+}
+
+func (w inventoryWalk) portableDirectoryEntries(path []byte, root bool) error {
 	dir, err := os.Open(string(path))
 	if err != nil {
 		if root && !errors.Is(err, fs.ErrNotExist) {
@@ -77,15 +81,21 @@ func (w inventoryWalk) directory(path []byte, root bool) error {
 	if root && err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if len(path) == 1 && path[0] == '.' {
-		path = path[:0]
-	} else if path[len(path)-1] != filepath.Separator {
-		path = append(path, filepath.Separator)
-	}
+	path = childPrefix(path)
 	for _, entry := range entries {
 		w.entry(append(path, entry.Name()...), entry)
 	}
 	return nil
+}
+
+func childPrefix(path []byte) []byte {
+	if len(path) == 1 && path[0] == '.' {
+		return path[:0]
+	}
+	if path[len(path)-1] != filepath.Separator {
+		return append(path, filepath.Separator)
+	}
+	return path
 }
 
 func (w inventoryWalk) entry(path []byte, entry fs.DirEntry) {
