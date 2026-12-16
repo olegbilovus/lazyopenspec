@@ -18,7 +18,7 @@ All git commands executed by the viewer MUST run with `GIT_OPTIONAL_LOCKS=0` and
 - **THEN** the viewer's git commands run with `GIT_OPTIONAL_LOCKS=0` so they do not contend for `.git/index.lock`
 
 ### Requirement: Branch and uncommitted status refresh
-In a git repository, the viewer SHALL read the current branch name (or `@<short-sha>` when HEAD is detached) and the porcelain status of uncommitted and untracked files under `openspec/`. The viewer SHALL display the branch and uncommitted file count in the header and refresh git status on snapshot updates and periodically every 5 seconds without running overlapping git reads.
+In a Git repository, the viewer SHALL display the current branch (or `@<short-sha>` for detached HEAD) and the uncommitted file count in the header. The count SHALL use Git porcelain status for uncommitted and untracked files under `openspec/`. The viewer SHALL refresh status on snapshot updates and every 5 seconds, with at most one status refresh in flight per session. Linked worktree discovery MAY run concurrently with that refresh.
 
 #### Scenario: Detached HEAD repository
 - **WHEN** the watched repository is on a detached HEAD commit
