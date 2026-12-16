@@ -78,12 +78,13 @@ type (
 type Model struct {
 	*sessionState
 
-	opts         Options
-	adaptivePoll bool
-	probeSlot    chan struct{}
-	theme        theme
-	themeName    string
-	isDark       bool
+	opts            Options
+	adaptivePoll    bool
+	probeSlot       chan struct{}
+	backgroundSlots chan struct{}
+	theme           theme
+	themeName       string
+	isDark          bool
 
 	width, height int
 	zoom          bool
@@ -148,6 +149,7 @@ func New(opts Options) Model {
 		opts:            opts,
 		adaptivePoll:    adaptive,
 		probeSlot:       make(chan struct{}, 1),
+		backgroundSlots: make(chan struct{}, backgroundScanWorkers),
 		theme:           newThemeByName(themeName, true),
 		themeName:       themeName,
 		isDark:          true,
@@ -174,17 +176,33 @@ func (m Model) Init() tea.Cmd {
 }
 
 func (m Model) loadCmd(s *sessionState, force bool) tea.Cmd {
+	force = force || s.reloadPending
 	if s.scanning {
-		s.reloadPending = s.reloadPending || force
+		s.reloadPending = force
 		return nil
 	}
+	var slot chan struct{}
+	if m.adaptivePoll && s != m.sessionState {
+		select {
+		case m.backgroundSlots <- struct{}{}:
+			slot = m.backgroundSlots
+		default:
+			s.reloadPending = force
+			return nil
+		}
+	}
+	s.reloadPending, s.scanRequested = false, false
 	s.scanning = true
+	s.scanAt = time.Now()
 	s.loading = force || s.snap == nil
 	id, root, previous := s.id, s.root, s.snap
 	if force || s.loadFailed {
 		previous = nil
 	}
 	return func() tea.Msg {
+		if slot != nil {
+			defer func() { <-slot }()
+		}
 		started := time.Now()
 		snap, err := spec.Refresh(root, previous)
 		return loadedMsg{sessionID: id, startedAt: started, snap: snap, err: err}
@@ -243,7 +261,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 			m.copyUntil = time.Time{}
 		}
 		for _, s := range m.sessions {
-			if !s.burstScheduled {
+			if (!m.adaptivePoll || s == m.sessionState) && !s.burstScheduled {
 				cmds = append(cmds, m.loadCmd(s, false))
 			}
 			if m.now.Sub(s.gitAt) >= gitEvery {
@@ -251,10 +269,15 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 			}
 		}
 		cmds = append(cmds, m.pollCmd(), m.focusedProbeCmd())
+		cmds = append(cmds, m.backgroundPollTimers()...)
+
+	case backgroundPollMsg:
+		return m, m.pollBackground(time.Time(msg)), redrawNone
 
 	case focusedPollMsg:
 		if s := m.sessionByID(msg.sessionID); s != nil && s.snap == msg.snapshot && !s.burstScheduled {
 			cmd := m.loadCmd(s, false)
+			s.scanRequested = cmd == nil && !s.scanning
 			return m, cmd, redrawAll
 		}
 		return m, nil, redrawNone
@@ -263,6 +286,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 		if s := m.sessionByID(msg.sessionID); s != nil {
 			s.burstScheduled = false
 			cmd := m.loadCmd(s, false)
+			s.scanRequested = cmd == nil && !s.scanning
 			return m, cmd, redrawAll
 		}
 		return m, nil, redrawNone

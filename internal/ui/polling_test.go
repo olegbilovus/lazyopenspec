@@ -46,9 +46,14 @@ func TestAdaptivePollSpeedsUpOnlyTheChangedSession(t *testing.T) {
 	if !a.burstScheduled || b.burstScheduled {
 		t.Fatal("the update should schedule a burst for just the changed session")
 	}
-	m = step(t, m, pollMsg(time.Now()))
-	if a.scanning || !b.scanning {
-		t.Fatal("the idle tick should skip the session with a scheduled burst")
+	now := time.Now()
+	m = step(t, m, pollMsg(now))
+	if a.scanning || b.scanning {
+		t.Fatal("the active tick should skip the scheduled burst and stagger the background scan")
+	}
+	m = step(t, m, backgroundPollMsg(now.Add(100*time.Millisecond)))
+	if !b.scanning {
+		t.Fatal("the background dispatch should start the due scan")
 	}
 	m = step(t, m, burstPollMsg{sessionID: a.id})
 	if !a.scanning || a.burstScheduled {
@@ -62,6 +67,58 @@ func TestAdaptivePollSpeedsUpOnlyTheChangedSession(t *testing.T) {
 	_ = step(t, m, pollMsg(time.Now()))
 	if !a.scanning {
 		t.Fatal("the session should resume scanning on the idle tick")
+	}
+}
+
+func TestQuietBackgroundPollStartsTheOldestDueSession(t *testing.T) {
+	m := New(Options{Sessions: []SessionTarget{{}, {}, {}, {}}})
+	now := time.Now()
+	for _, s := range m.sessions {
+		s.snap = &spec.Snapshot{}
+		s.scanAt = now.Add(-time.Second)
+	}
+	oldest, fresh := m.sessions[2], m.sessions[3]
+	oldest.scanAt = now.Add(-2 * time.Second)
+	fresh.scanAt = now.Add(-400 * time.Millisecond)
+
+	m = step(t, m, pollMsg(now))
+	if !m.scanning || oldest.scanning {
+		t.Fatal("the regular tick should scan the active session first")
+	}
+	m = step(t, m, backgroundPollMsg(now))
+	if !oldest.scanning || m.sessions[1].scanning || fresh.scanning {
+		t.Fatal("one dispatch should start only the oldest due background session")
+	}
+	m = step(t, m, backgroundPollMsg(now.Add(200*time.Millisecond)))
+	if !m.sessions[1].scanning || fresh.scanning {
+		t.Fatal("the next dispatch should skip a recently scanned background session")
+	}
+}
+
+func TestBackgroundWorkersPreserveActiveScansAndQueuedReloads(t *testing.T) {
+	root := t.TempDir()
+	targets := []SessionTarget{{Root: root}, {Root: root}, {Root: root}, {Root: root}}
+	m := New(Options{Sessions: targets})
+	first := m.loadCmd(m.sessions[1], false)
+	second := m.loadCmd(m.sessions[2], false)
+	waiting := m.sessions[3]
+	if first == nil || second == nil || m.loadCmd(waiting, true) != nil || !waiting.reloadPending {
+		t.Fatal("the worker limit should defer the third background scan and remember a forced reload")
+	}
+	if m.loadCmd(m.sessionState, false) == nil {
+		t.Fatal("background workers should leave capacity for the active scan")
+	}
+	m = step(t, m, first())
+	if cmd := m.pollBackground(time.Now()); cmd == nil || !waiting.loading || waiting.reloadPending {
+		t.Fatal("a completed background scan should free a worker for the queued reload")
+	}
+
+	fixed := New(Options{Sessions: targets, Interval: 400 * time.Millisecond})
+	fixed = step(t, fixed, pollMsg(time.Now()))
+	for _, s := range fixed.sessions {
+		if !s.scanning {
+			t.Fatal("the explicit interval should still scan every session on the regular tick")
+		}
 	}
 }
 

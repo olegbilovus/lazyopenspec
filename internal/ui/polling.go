@@ -8,14 +8,16 @@ import (
 	"github.com/olegbilovus/lazyopenspec/internal/spec"
 )
 
-// DefaultPollInterval is the cadence for sessions with no recent activity.
+// DefaultPollInterval is the cadence for the active session with no recent activity.
 const DefaultPollInterval = 400 * time.Millisecond
 
 const (
-	burstPollInterval    = 150 * time.Millisecond
-	burstPollWindow      = 1200 * time.Millisecond
-	focusedProbeInterval = 100 * time.Millisecond
-	focusedProbeLimit    = 4
+	burstPollInterval       = 150 * time.Millisecond
+	burstPollWindow         = 1200 * time.Millisecond
+	focusedProbeInterval    = 100 * time.Millisecond
+	focusedProbeLimit       = 4
+	backgroundScanWorkers   = 2
+	quietBackgroundInterval = 750 * time.Millisecond
 )
 
 type fileProbe struct {
@@ -29,8 +31,50 @@ type focusedPollMsg struct {
 	snapshot  *spec.Snapshot
 }
 
+type backgroundPollMsg time.Time
+
 func (m Model) pollCmd() tea.Cmd {
 	return tea.Tick(m.opts.Interval, func(t time.Time) tea.Msg { return pollMsg(t) })
+}
+
+func (m Model) backgroundPollTimers() []tea.Cmd {
+	if !m.adaptivePoll || len(m.sessions) < 2 {
+		return nil
+	}
+	// Give the active scan a head start, then offer two staggered dispatches.
+	tick := func(at time.Time) tea.Msg { return backgroundPollMsg(at) }
+	return []tea.Cmd{tea.Tick(m.opts.Interval/4, tick), tea.Tick(3*m.opts.Interval/4, tick)}
+}
+
+func (m Model) pollBackground(now time.Time) tea.Cmd {
+	var next *sessionState
+	best := 0
+	for _, s := range m.sessions {
+		if s == m.sessionState || s.scanning || s.burstScheduled && !s.reloadPending {
+			continue
+		}
+		priority := s.backgroundScanPriority(now)
+		if priority != 0 && (next == nil || priority > best || priority == best && s.scanAt.Before(next.scanAt)) {
+			next, best = s, priority
+		}
+	}
+	if next == nil {
+		return nil
+	}
+	return m.loadCmd(next, false)
+}
+
+func (s *sessionState) backgroundScanPriority(now time.Time) int {
+	switch {
+	case s.reloadPending, s.scanRequested:
+		return 3
+	case s.snap == nil:
+		return 2
+	case now.Sub(s.scanAt) >= quietBackgroundInterval:
+		return 1
+	default:
+		return 0
+	}
 }
 
 func (m Model) focusedProbeCmd() tea.Cmd {

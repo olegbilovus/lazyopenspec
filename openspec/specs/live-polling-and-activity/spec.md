@@ -10,8 +10,13 @@ The viewer SHALL poll the `openspec/` directory by scanning file modification ti
 
 #### Scenario: An active editing session polls more frequently
 - **WHEN** the default adaptive polling detects a change that appears in Activity
-- **THEN** that session polls at a 150 ms target interval for up to 1.2 seconds after its most recent change and returns to a 400 ms interval when quiet
+- **THEN** that session polls at a 150 ms target interval for up to 1.2 seconds after its most recent change and resumes its quiet cadence afterward
 - **AND** other sessions keep their own cadence
+
+#### Scenario: Multiple sessions are quiet
+- **WHEN** adaptive polling is enabled and no sessions have recent edits
+- **THEN** the active session keeps its 400 ms interval
+- **AND** previously loaded background sessions become eligible for a full scan after 750 ms, with staggered dispatch and at most two background scans in flight
 
 #### Scenario: An open file is saved after a quiet period
 - **WHEN** the default adaptive polling is between full scans

@@ -158,7 +158,7 @@ In Auto mode, the lists stack above the full-width preview at 84 columns or fewe
 
 ## How it works
 
-- **Stat-based polling.** Idle sessions scan every 400 ms. Between those scans, the viewer checks the open spec or up to four files from the open change every 100 ms. After detecting a change, that session targets 150 ms scans for up to 1.2 seconds after its most recent detected change. Set `--interval` to use a fixed cadence. Polling reuses unchanged files, works with atomic file replacements, and avoids holding a descriptor for each watched file.
+- **Stat-based polling.** The active session scans every 400 ms when quiet. Quiet background scans are staggered, with at least 750 ms between scans and up to two background scans in flight. Between full scans, the viewer checks the open spec or up to four files from the open change every 100 ms. After detecting a change, that session targets 150 ms scans for up to 1.2 seconds after its most recent detected change. Set `--interval` to use a fixed cadence. Polling reuses unchanged files, works with atomic file replacements, and avoids holding a descriptor for each watched file.
 - **Reads files directly.** Never shells out to the `openspec` CLI (which is slower and cannot read archived changes). Parsers match the CLI's rules; see [docs/openspec-format.md](docs/openspec-format.md).
 - **Stays out of git's way.** Runs git with `GIT_OPTIONAL_LOCKS=0`, so the viewer never contends for `.git/index.lock` while agents commit.
 

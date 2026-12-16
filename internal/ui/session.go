@@ -47,6 +47,8 @@ type sessionState struct {
 
 	snap               *spec.Snapshot
 	scanning           bool
+	scanAt             time.Time
+	scanRequested      bool // a focused or burst scan is waiting for a worker
 	burstScheduled     bool // a follow-up scan is already scheduled for this session
 	loading            bool
 	reloadPending      bool // a manual reload was requested during a scan

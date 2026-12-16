@@ -86,7 +86,7 @@ func resolveTheme(flagVal, envVal string) (string, error) {
 }
 
 func main() {
-	interval := flag.Duration("interval", 0, "fixed polling interval for openspec/ edits (default: adaptive, 400ms while idle)")
+	interval := flag.Duration("interval", 0, "fixed polling interval for openspec/ edits (default: adaptive, 400ms in the active session while idle)")
 	follow := flag.Bool("follow", false, "start in follow mode (jump to whatever changes)")
 	portrait := flag.String("portrait", "auto", "stack panels above the main pane: auto (84 columns or fewer), always, never")
 	themeFlag := flag.String("theme", "", "color theme: "+strings.Join(ui.ThemeNames(), ", ")+" (default: default, or $LAZYOPENSPEC_THEME)")
