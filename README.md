@@ -136,6 +136,8 @@ In Auto mode, the lists stack above the full-width preview at 84 columns or fewe
 | `enter` / `l`, `esc` / `h` | focus main pane (or jump from Activity); `esc` clears errors/selection or returns to list |
 | `J` `K`, `ctrl+d` `ctrl+u` | scroll the main pane by half a page from anywhere |
 | `[` `]` | previous / next file tab |
+| `p` | open Problems for the selected change or spec |
+| `V`, arrows, `space`, `y`, `esc` | in the main pane, start selection, move the cursor, anchor, copy, and cancel |
 | `d` | toggle GitLab MR-style diff (`git diff HEAD` on Specs/Changes/Archive; version diff on Activity) |
 | `D` | toggle Step / Total diff base in Activity |
 | `x` | open session switcher (multi-directory tracking) |
@@ -150,6 +152,8 @@ In Auto mode, the lists stack above the full-width preview at 84 columns or fewe
 | `r` | force reload |
 | `?` | toggle help overlay |
 | `q` / `ctrl+c` | quit |
+
+For keyboard selection, press `V` in a Markdown or diff preview, move to the start, and press `space` to anchor. Move with the arrows and press `y` to copy. `esc` clears the selection; a second `esc` returns to the list. View changes and live edits also clear it.
 
 **Mouse:**
 - **Left-click** selects panels/rows, switches file/delta tabs or `‹`/`›` overflow arrows, jumps via header status chips (`✓ proposal`, `✓ specs`, `✗ N`, etc.) and `Δ pending:` links, toggles Activity `[diff: ...]`, or opens the Session Switcher via the header `[active/total]` badge.

@@ -565,11 +565,36 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.handleHelpKey(msg)
 	}
 	key := msg.String()
+	if m.keySel.active {
+		switch key {
+		case "esc":
+			m.clearSelection()
+			return nil
+		case "up", "down", "left", "right", " ", "space":
+			m.keyboardSelectionKey(key)
+			return nil
+		case "y":
+			if m.keySel.anchored {
+				return m.copySelection()
+			}
+			return nil
+		}
+	}
 	switch key {
 	case "q", "ctrl+c":
 		return tea.Quit
 	case "?":
 		m.openHelpOverlay()
+	case "V":
+		m.startKeyboardSelection()
+	case "p":
+		if (m.focus == panelChanges || m.focus == panelSpecs || m.focus == panelMain) && !m.fromActivity {
+			t := m.target()
+			if t.ok && (t.panel == panelChanges || t.panel == panelSpecs) && len(m.problemsFor(t))+len(m.conflictsByItem[t.key()]) > 0 {
+				m.tabs[t.key()] = problemsTabKey
+				m.setFocus(panelMain)
+			}
+		}
 	case "t":
 		m.openThemesOverlay()
 	case "x":
@@ -691,6 +716,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) setFocus(p panelID) {
+	if p != m.focus {
+		m.clearSelection()
+	}
 	m.focus = p
 	defer m.clampAll() // squashed panel heights depend on focus
 	if p < numLists && p != panelActivity {
@@ -1043,8 +1071,9 @@ func (m Model) screenToDocPos(x, y int) docPos {
 }
 
 func (m *Model) clearSelection() {
-	hadHighlight := m.sel.hasRange()
+	hadHighlight := m.sel.hasRange() || m.keySel.active
 	m.sel = selection{}
+	m.keySel = keyboardSelection{}
 	if hadHighlight && len(m.docLines) > 0 {
 		m.refreshViewportSelection()
 	}
@@ -1052,7 +1081,11 @@ func (m *Model) clearSelection() {
 
 func (m *Model) refreshViewportSelection() {
 	yoff := m.vp.YOffset()
-	m.vp.SetContent(applySelection(m.docLines, m.docRows, m.sel, m.theme.docSel))
+	sel := m.sel
+	if m.keySel.active && !m.keySel.anchored {
+		sel = m.keyboardRange(m.keySel.cursor, m.keySel.cursor)
+	}
+	m.vp.SetContent(applySelection(m.docLines, m.docRows, sel, m.theme.docSel))
 	m.vp.SetYOffset(yoff)
 }
 

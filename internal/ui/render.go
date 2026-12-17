@@ -215,6 +215,9 @@ func (m Model) renderFooter() string {
 	switch m.focus {
 	case panelMain:
 		hints = []string{hint("j/k", "scroll"), hint("[ ]", "tab"), hint("d", "diff")}
+		if m.docSelectable {
+			hints = append([]string{hint("V", "select")}, hints...)
+		}
 		if m.onProblemsTab() {
 			hints = []string{hint("enter", "open file"), hint("j/k", "select"), hint("[ ]", "tab")}
 		}
@@ -228,7 +231,9 @@ func (m Model) renderFooter() string {
 		if m.canEdit {
 			hints = append(hints, hint("e", "edit"))
 		}
-		if m.sel.hasRange() {
+		if m.keySel.active {
+			hints = []string{hint("space", "anchor"), hint("arrows", "move"), hint("y", "copy"), hint("esc", "clear")}
+		} else if m.sel.hasRange() {
 			hints = append([]string{hint("y", "copy"), hint("esc", "clear")}, hints...)
 		} else {
 			hints = append(hints, hint("esc", "back"))
@@ -248,6 +253,12 @@ func (m Model) renderFooter() string {
 		}
 		if m.focus == panelChanges {
 			hints = append(hints, hint("s", "sort"))
+		}
+	}
+	if !m.keySel.active && (m.focus == panelChanges || m.focus == panelSpecs || (m.focus == panelMain && !m.fromActivity && !m.onProblemsTab())) {
+		t := m.target()
+		if t.ok && (t.panel == panelChanges || t.panel == panelSpecs) && len(m.problemsFor(t))+len(m.conflictsByItem[t.key()]) > 0 {
+			hints = append([]string{hint("p", "problems")}, hints...)
 		}
 	}
 	help := hint("?", "help")
@@ -322,6 +333,7 @@ func (m Model) helpLines() []string {
 		{"g G", "top / bottom"},
 		{"enter / l", "focus main pane or jump from Activity"},
 		{"enter (Problems)", "open the selected source file or deletion diff"},
+		{"p", "open Problems for the selected change or spec"},
 		{"esc / h", "back to list (esc also clears selection/errors)"},
 		{"J K / ctrl+d ctrl+u", "scroll main pane by half a page"},
 		{"[ ]", "previous / next file tab"},
@@ -329,6 +341,8 @@ func (m Model) helpLines() []string {
 		{"D", "toggle step / total diff base in Activity"},
 		{"e", "open the current file in $VISUAL / $EDITOR"},
 		{"y", "copy selected text in main pane"},
+		{"V / arrows", "start keyboard selection and move cursor"},
+		{"space / y / esc", "anchor, copy, or cancel keyboard selection"},
 		{"drag (main)", "select and auto-copy document text"},
 		{"f", "follow mode: jump to whatever the agents touch next"},
 		{"s", "sort changes by name / most recently edited"},
@@ -343,7 +357,14 @@ func (m Model) helpLines() []string {
 	lines := make([]string, 0, len(rows)+5)
 	lines = append(lines, "")
 	for _, r := range rows {
-		lines = append(lines, "  "+th.key.Render(fmt.Sprintf("%-22s", r[0]))+th.keyDesc.Render(r[1]))
+		if innerW < 70 {
+			lines = append(lines, "  "+th.key.Render(r[0]))
+			for _, part := range strings.Split(ansi.Wordwrap(r[1], max(innerW-4, 1), ""), "\n") {
+				lines = append(lines, "    "+th.keyDesc.Render(part))
+			}
+		} else {
+			lines = append(lines, "  "+th.key.Render(fmt.Sprintf("%-22s", r[0]))+th.keyDesc.Render(r[1]))
+		}
 	}
 	lines = append(lines, "")
 	legend1 := "  " + th.muted.Render("Legend:   ") +

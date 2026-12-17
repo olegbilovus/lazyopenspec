@@ -78,6 +78,32 @@ func tabKeys(m Model) []string {
 	return keys
 }
 
+func TestProblemsShortcut(t *testing.T) {
+	m := repoModel(t, problemRepo(t), 60, 16)
+	m = selectChange(t, m, "bad")
+	if footer := ansi.Strip(m.renderFooter()); !strings.Contains(footer, "p problems") {
+		t.Fatalf("missing Problems hint: %s", footer)
+	}
+	m = step(t, m, key("p"))
+	if m.focus != panelMain || !m.onProblemsTab() {
+		t.Fatal("p should focus the Problems tab for a change with diagnostics")
+	}
+	m = selectChange(t, m, "good")
+	if footer := ansi.Strip(m.renderFooter()); strings.Contains(footer, "p problems") {
+		t.Fatalf("clean item has Problems hint: %s", footer)
+	}
+	before := m.tabs[m.target().key()]
+	m = step(t, m, key("p"))
+	if m.focus != panelChanges || m.tabs[m.target().key()] != before {
+		t.Fatal("p should leave a clean change unchanged")
+	}
+	m = step(t, m, key("2"))
+	m = step(t, m, key("p"))
+	if m.focus != panelMain || !m.onProblemsTab() {
+		t.Fatal("p should focus the Problems tab for a spec with diagnostics")
+	}
+}
+
 func TestProblemChipAndTabAppearOnlyWithProblems(t *testing.T) {
 	m := repoModel(t, problemRepo(t), 140, 40)
 	w, _ := m.mainInner()

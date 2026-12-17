@@ -119,6 +119,24 @@ func TestWorktreeConflictViewAndNavigation(t *testing.T) {
 	}
 }
 
+func TestProblemsShortcutOpensLinkedConflictSource(t *testing.T) {
+	main, linked, _ := linkedConflictFixture(t)
+	m := uiConflictModel(t, fixtureConflictInputs(t, main, linked))
+	id := m.viewID(itemOrigin{m.sessions[0].id, "expire-early", panelChanges})
+	m.cursors[panelChanges] = m.indexOf(panelChanges, id)
+	m.setFocus(panelChanges)
+	m = step(t, m, tea.WindowSizeMsg{Width: 60, Height: 16})
+	m = step(t, m, key("p"))
+	if m.focus != panelMain || !m.onProblemsTab() {
+		t.Fatal("p did not open conflict Problems")
+	}
+	m = step(t, m, key("j"))
+	m = step(t, m, key("enter"))
+	if tab, ok := m.currentTab(m.target()); !ok || !strings.HasPrefix(tab.path, linked) {
+		t.Fatalf("linked source = %+v", tab)
+	}
+}
+
 func TestSessionSwitcherWrapsFullPaths(t *testing.T) {
 	root := t.TempDir()
 	main := filepath.Join(root, "primary", "project")
