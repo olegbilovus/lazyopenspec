@@ -139,12 +139,12 @@ func (m Model) renderHeaderWithPill() (string, int, int) {
 	switch {
 	case m.loading:
 		live = th.modSt.Render("●")
-	case !m.lastSeen.IsZero() && m.now.Sub(m.lastSeen) < freshWindow:
+	case !m.lastSeen.IsZero() && m.renderBefore(m.lastSeen.Add(freshWindow)):
 		live = th.freshSt.Render("●")
 	}
 	status := "watching"
 	if !m.lastSeen.IsZero() {
-		status = "last edit " + ago(m.now, m.lastSeen)
+		status = "last edit " + m.ageLabel(m.lastSeen)
 	}
 	right = append(right, live+" "+th.muted.Render(status)+" ")
 	rightStr := strings.Join(right, sep)
@@ -616,7 +616,12 @@ func (m Model) renderRow(p panelID, i, w int, sel, active bool) string {
 		}
 		right := m.changeListRight(p, c, w)
 		right = m.withConflictMarker(right, targetKey(p, c.ID), w)
-		putLabeled(pt, w, used, label, nameSt, m.dirMark(c.Dir), m.dirMarkStyle(c.Dir), right)
+		mark := m.fileSession(c.Dir).dirtyDirs[c.Dir]
+		markStyle := m.theme.modSt
+		if mark == "+" {
+			markStyle = m.theme.addSt
+		}
+		putLabeled(pt, w, used, label, nameSt, mark, markStyle, right)
 
 	case panelSpecs:
 		snapshot := m.viewSnapshot()
@@ -643,7 +648,7 @@ func (m Model) renderRow(p panelID, i, w int, sel, active bool) string {
 		if row.versionIdx >= 0 {
 			ver := entry.versions[row.versionIdx]
 			ts := th.muted
-			if m.now.Sub(ver.time) < freshWindow {
+			if m.renderBefore(ver.time.Add(freshWindow)) {
 				ts = th.freshSt
 			}
 			pt.put(th.subtle, "  ↳ ")
@@ -667,7 +672,7 @@ func (m Model) renderRow(p panelID, i, w int, sel, active bool) string {
 		}
 		e := entry.event
 		ts := th.muted
-		if m.now.Sub(e.Time) < freshWindow {
+		if m.renderBefore(e.Time.Add(freshWindow)) {
 			ts = th.freshSt
 		}
 		pt.put(ts, e.Time.Format("15:04:05")+" ")
@@ -785,47 +790,17 @@ func eventIcon(th theme, k spec.EventKind) (string, lipgloss.Style) {
 }
 
 func (m Model) freshDot(t time.Time) string {
-	if m.now.Sub(t) < warmWindow {
+	if m.renderBefore(t.Add(warmWindow)) {
 		return "● "
 	}
 	return "  "
 }
 
 func (m Model) freshStyle(t time.Time) lipgloss.Style {
-	if m.now.Sub(t) < freshWindow {
+	if m.renderBefore(t.Add(freshWindow)) {
 		return m.theme.freshSt
 	}
 	return m.theme.warmSt
-}
-
-// dirMark summarizes git status for files under a change dir.
-func (m Model) dirMark(dir string) string {
-	prefix := dir + string(filepath.Separator)
-	untracked, modified := false, false
-	for path, code := range m.fileSession(dir).git.Dirty {
-		if !strings.HasPrefix(path, prefix) {
-			continue
-		}
-		if code == "??" {
-			untracked = true
-		} else {
-			modified = true
-		}
-	}
-	switch {
-	case modified:
-		return "M"
-	case untracked:
-		return "+"
-	}
-	return ""
-}
-
-func (m Model) dirMarkStyle(dir string) lipgloss.Style {
-	if m.dirMark(dir) == "+" {
-		return m.theme.addSt
-	}
-	return m.theme.modSt
 }
 
 func (m Model) fileMark(path string) string {
@@ -848,20 +823,34 @@ func spread(left, right string, w int) string {
 	return left + strings.Repeat(" ", gap) + right
 }
 
-func ago(now, t time.Time) string {
+func (m Model) renderBefore(t time.Time) bool {
+	if !m.now.Before(t) {
+		return false
+	}
+	if timing := m.frameTiming; timing != nil && (timing.next.IsZero() || t.Before(timing.next)) {
+		timing.next = t
+	}
+	return true
+}
+
+func (m Model) ageLabel(t time.Time) string {
 	if t.IsZero() {
 		return "never"
 	}
-	d := now.Sub(t)
+	d := m.now.Sub(t)
 	switch {
 	case d < 2*time.Second:
+		m.renderBefore(t.Add(2 * time.Second))
 		return "just now"
 	case d < time.Minute:
-		return fmt.Sprintf("%ds ago", int(d.Seconds()))
+		m.renderBefore(t.Add(d.Truncate(time.Second) + time.Second))
+		return fmt.Sprintf("%ds ago", d/time.Second)
 	case d < time.Hour:
-		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+		m.renderBefore(t.Add(d.Truncate(time.Minute) + time.Minute))
+		return fmt.Sprintf("%dm ago", d/time.Minute)
 	case d < 48*time.Hour:
-		return fmt.Sprintf("%dh ago", int(d.Hours()))
+		m.renderBefore(t.Add(d.Truncate(time.Hour) + time.Hour))
+		return fmt.Sprintf("%dh ago", d/time.Hour)
 	default:
 		return t.Format("2006-01-02")
 	}

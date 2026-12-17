@@ -73,27 +73,7 @@ func (m Model) target() target {
 
 // pendingDeltas lists active-change delta artifacts that target a spec.
 func (m Model) pendingDeltas(specID string) []tab {
-	snapshot := m.viewSnapshot()
-	if snapshot == nil {
-		return nil
-	}
-	var tabs []tab
-	capability := m.nativeID(specID)
-	for _, c := range snapshot.Changes {
-		for _, a := range c.Artifacts {
-			if a.Kind == spec.KindDelta && a.Capability() == capability {
-				label := "Δ " + m.nativeID(c.ID)
-				if m.repositoryView != nil {
-					label += " [" + m.fileSession(a.Path).branchLabel() + "]"
-				}
-				tabs = append(tabs, tab{
-					key: "Δ " + c.ID, label: label,
-					path: a.Path, mod: a.ModTime, content: a.Content,
-				})
-			}
-		}
-	}
-	return tabs
+	return m.viewIndex.pending[m.nativeID(specID)]
 }
 
 func (m Model) tabsFor(t target) []tab {
@@ -529,7 +509,7 @@ func (m Model) changeHeader(c spec.Change, w int) []string {
 	if c.Archived {
 		right = "archived " + c.ArchivedOn
 	} else {
-		right = "edited " + ago(m.now, c.ModTime)
+		right = "edited " + m.ageLabel(c.ModTime)
 	}
 	if c.Schema != "" {
 		right = c.Schema + "  " + right
@@ -601,7 +581,7 @@ func (m Model) specHeader(s spec.Spec, w int) []string {
 	if title == "" {
 		title = m.nativeID(s.ID)
 	}
-	line1 := spread(" "+th.bold.Render(title), th.muted.Render("edited "+ago(m.now, s.ModTime))+" ", w)
+	line1 := spread(" "+th.bold.Render(title), th.muted.Render("edited "+m.ageLabel(s.ModTime))+" ", w)
 	purpose := s.Purpose
 	if purpose == "" {
 		purpose = "(no purpose)"
@@ -629,7 +609,7 @@ func (m Model) tabBarLayout(t target, w int) (string, []headerHit) {
 			active = i
 		}
 		part := st.Render(tb.label)
-		if m.now.Sub(tb.mod) < freshWindow {
+		if m.renderBefore(tb.mod.Add(freshWindow)) {
 			part = th.freshSt.Render("● ") + part
 		}
 		if mark := m.gitMark(tb.path); mark != "" {

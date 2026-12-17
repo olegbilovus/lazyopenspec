@@ -1,7 +1,6 @@
 package spec
 
 import (
-	"bufio"
 	"regexp"
 	"strings"
 )
@@ -29,13 +28,15 @@ func lines(src string, fn func(line string)) {
 // numberedLines is lines with 1-based source line numbers. Fenced lines are
 // still counted, so the numbers match what an editor shows.
 func numberedLines(src string, fn func(n int, line string)) {
-	sc := bufio.NewScanner(strings.NewReader(src))
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	const maxLineBytes = 4 * 1024 * 1024
 	fence := "" // opening marker of the current fenced block
-	n := 0
-	for sc.Scan() {
-		n++
-		line := strings.TrimSuffix(sc.Text(), "\r")
+	for n := 1; src != ""; n++ {
+		var line string
+		line, src, _ = strings.Cut(src, "\n")
+		if len(line) >= maxLineBytes {
+			return // preserve the scanner's cutoff for oversized lines
+		}
+		line = strings.TrimSuffix(strings.TrimSuffix(line, "\r"), "\r")
 		if m := fenceRe.FindStringSubmatch(line); m != nil {
 			// CommonMark: a fence closes only with the same character and at
 			// least the same length, so ``` inside ~~~ stays masked.

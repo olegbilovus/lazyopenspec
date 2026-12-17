@@ -6,11 +6,35 @@ Covers stat-based change detection in `openspec/`, diffing consecutive snapshots
 ## Requirements
 
 ### Requirement: Stat-based polling and conditional reload
-The viewer SHALL poll the `openspec/` directory at the configured interval by scanning file modification times, file sizes, and directory presence without using `fsnotify`. The viewer SHALL reload the full snapshot only on initial load, after a load error, or when the scanned fingerprint differs from the last loaded fingerprint.
+The viewer SHALL poll the `openspec/` directory by scanning file modification times, file sizes, and directory presence without using `fsnotify`. The viewer SHALL use that scan to load the initial snapshot and reuse unchanged files on subsequent polls. A manual reload or a retry after a load error SHALL read the full snapshot.
+
+#### Scenario: An active editing session polls more frequently
+- **WHEN** the default adaptive polling detects a change that appears in Activity
+- **THEN** that session polls at a 150 ms target interval for up to 1.2 seconds after its most recent change and resumes its quiet cadence afterward
+- **AND** other sessions keep their own cadence
+
+#### Scenario: Multiple sessions are quiet
+- **WHEN** adaptive polling is enabled and no sessions have recent edits
+- **THEN** the active session keeps its 400 ms interval
+- **AND** previously loaded background sessions become eligible for a full scan after 750 ms, with staggered dispatch and at most two background scans in flight
+
+#### Scenario: An open file is saved after a quiet period
+- **WHEN** the default adaptive polling is between full scans
+- **THEN** the viewer checks the open spec or up to four known files from the open change at 100 ms intervals and starts a refresh if their metadata changes
+- **AND** the focused check preserves the next full scan for discovering changes elsewhere
+
+#### Scenario: Explicit polling interval
+- **WHEN** the viewer starts with `--interval 1s`
+- **THEN** sessions poll at the configured fixed interval even during a burst of edits
 
 #### Scenario: No files changed between polls
 - **WHEN** a poll tick completes and the scanned fingerprint matches the last loaded fingerprint
 - **THEN** the viewer does not re-read or re-parse the markdown files
+
+#### Scenario: An existing artifact is edited
+- **WHEN** a poll detects an edited artifact
+- **THEN** the viewer reloads that artifact and reuses unchanged files
+- **AND** validation is refreshed for affected items, including changes that target an edited main spec
 
 #### Scenario: New empty change directory created
 - **WHEN** an agent creates an empty directory under `openspec/changes/`

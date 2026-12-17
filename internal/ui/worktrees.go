@@ -59,9 +59,8 @@ func (m *Model) reconcileWorktrees(discovery gitx.Worktrees) []tea.Cmd {
 		m.nextSessionID++
 		s := newSessionState(m.nextSessionID, SessionTarget{Root: wt.Root}, m.opts.Follow, m.now)
 		s.group, s.worktree, s.discovered = discovery.Key, wt, true
-		s.scanning = true
 		m.sessions = append(m.sessions, s)
-		cmds = append(cmds, m.scanCmd(s), m.refreshGitFor(s))
+		cmds = append(cmds, m.loadCmd(s, false), m.refreshGitFor(s))
 	}
 	m.rebuildRepositoryView()
 	m.clampAll()
@@ -121,6 +120,7 @@ func (m *Model) rebuildRepositoryView() {
 	if len(members) > 1 {
 		m.repositoryView = combineWorktrees(m.sessionState, members, m.conflictReport().Drafts)
 	}
+	m.indexViewSnapshot()
 	m.indexConflicts()
 	for _, panel := range []panelID{panelChanges, panelSpecs} {
 		id := m.selected[panel]

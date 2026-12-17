@@ -46,11 +46,16 @@ type sessionState struct {
 	diffTotal  bool
 
 	snap               *spec.Snapshot
-	fp                 spec.Fingerprint
 	scanning           bool
+	scanAt             time.Time
+	scanRequested      bool // a focused or burst scan is waiting for a worker
+	burstScheduled     bool // a follow-up scan is already scheduled for this session
 	loading            bool
+	reloadPending      bool // a manual reload was requested during a scan
+	loadFailed         bool
 	err                error
 	git                gitx.Status
+	dirtyDirs          map[string]string
 	gitAt              time.Time
 	gitBusy            bool            // a git read is in flight
 	gitAgain           bool            // another read was requested while busy
@@ -263,8 +268,7 @@ func (m *Model) addSessionPath(raw string) (tea.Cmd, error) {
 	m.sessions = append(m.sessions, s)
 	m.switchSession(len(m.sessions) - 1)
 	m.closeSessionsOverlay()
-	s.scanning = true
-	return tea.Batch(m.scanCmd(s), m.refreshGitFor(s)), nil
+	return tea.Batch(m.loadCmd(s, false), m.refreshGitFor(s)), nil
 }
 
 func (m Model) sessionModalRect() rect {

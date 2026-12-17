@@ -139,6 +139,10 @@ type Snapshot struct {
 	// Problems are the validation findings for active changes and main specs,
 	// ordered by subject, then errors before warnings, then file and line.
 	Problems []Problem
+
+	fingerprint      Fingerprint
+	fingerprintSlots int
+	files            map[string]*loadedFile
 }
 
 // ProblemsFor returns the problems recorded for one change or spec.

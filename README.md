@@ -50,7 +50,7 @@ lazyopenspec ~/code/a ~/code/b  # watch multiple repos; press x to switch sessio
 lazyopenspec --follow           # jump to whatever agents touch next
 lazyopenspec --theme matte-industrial  # choose a built-in color theme (or set $LAZYOPENSPEC_THEME)
 lazyopenspec --portrait always  # stack panels above the main pane: auto (default), always, never
-lazyopenspec --interval 1s      # poll less often (default 400ms)
+lazyopenspec --interval 1s      # use a fixed polling interval
 lazyopenspec --version          # print version and exit
 ```
 
@@ -158,7 +158,7 @@ In Auto mode, the lists stack above the full-width preview at 84 columns or fewe
 
 ## How it works
 
-- **Polling, not fsnotify.** Stats every file under `openspec/` every `--interval` and re-parses only when something changed — avoiding macOS file-descriptor limits and handling atomic temp-file renames cleanly.
+- **Stat-based polling.** The active session scans every 400 ms when quiet. Quiet background scans are staggered, with at least 750 ms between scans and up to two background scans in flight. Between full scans, the viewer checks the open spec or up to four files from the open change every 100 ms. After detecting a change, that session targets 150 ms scans for up to 1.2 seconds after its most recent detected change. Set `--interval` to use a fixed cadence. Polling reuses unchanged files, works with atomic file replacements, and avoids holding a descriptor for each watched file.
 - **Reads files directly.** Never shells out to the `openspec` CLI (which is slower and cannot read archived changes). Parsers match the CLI's rules; see [docs/openspec-format.md](docs/openspec-format.md).
 - **Stays out of git's way.** Runs git with `GIT_OPTIONAL_LOCKS=0`, so the viewer never contends for `.git/index.lock` while agents commit.
 
@@ -181,6 +181,17 @@ go tool govulncheck ./...                               # reachable Go vulnerabi
 go test -race ./...                                     # unit tests
 go build -trimpath -o bin/lazyopenspec .                # build binary
 scripts/record-demo.sh                                  # re-record docs/media/demo.gif (or .\scripts\record-demo.ps1 on Windows)
+```
+
+### Polling performance on Windows
+
+With Node.js 22+ and `ttyd` on PATH, generate one benchmark fixture and reuse it across both builds. The Go benchmark times unchanged filesystem scans and full redraws separately. The terminal benchmark alternates the executables and emits JSON with process CPU time, elapsed idle time, and save-to-screen samples in milliseconds. Divide the sum of `cpuMs` by the sum of `wallMs` for each build to compare its idle share of one logical CPU.
+
+```powershell
+node scripts/benchmark-polling.cjs fixture "$env:TEMP/lazyopenspec-bench"
+$env:LAZYOPENSPEC_BENCH_FIXTURE = "$env:TEMP/lazyopenspec-bench"
+go test ./internal/ui -run '^$' -bench '^BenchmarkIdlePolling$' -benchmem
+node scripts/benchmark-polling.cjs compare $env:LAZYOPENSPEC_BENCH_FIXTURE ./before.exe ./after.exe
 ```
 
 ## License

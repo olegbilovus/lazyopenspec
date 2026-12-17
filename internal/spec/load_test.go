@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -31,6 +32,177 @@ func mustLoad(t *testing.T, root string) *Snapshot {
 		t.Fatalf("Load(%s): %v", root, err)
 	}
 	return s
+}
+
+func TestRefreshReusesUnchangedFiles(t *testing.T) {
+	root := copyFixture(t)
+	before := mustLoad(t, root)
+	if same, err := Refresh(root, before); err != nil || same != before {
+		t.Fatalf("unchanged refresh returned a new snapshot or error %v", err)
+	}
+	tasks := filepath.Join(before.Dir, "changes", "harden-session-security", "tasks.md")
+	appendTo(t, tasks, "\n- [x] Incremental edit\n")
+	after := requireRefresh(t, before)
+	if len(after.files) != len(before.files) {
+		t.Fatal("an in-place edit changed the file inventory")
+	}
+	for path, file := range before.files {
+		if (path == tasks) == (after.files[path] == file) {
+			t.Errorf("unexpected cache reuse for %s", path)
+		}
+	}
+	if before.files[tasks].tasks.Done+1 != after.files[tasks].tasks.Done {
+		t.Fatal("edited tasks were not reparsed")
+	}
+}
+
+func TestRefreshDetectsEditAndRenameWithUnchangedDirectoryTime(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "openspec", "changes", "draft")
+	proposal := filepath.Join(dir, "proposal.md")
+	writeFile(t, proposal, "## Why\nOld.\n")
+	before := mustLoad(t, root)
+	directory, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, proposal, "## Why\nNew.\n") // same-length edit
+	stamp := directory.ModTime().Add(2 * time.Second)
+	if err := os.Chtimes(proposal, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	after := requireRefresh(t, before)
+	if after.Changes[0].Summary != "New." {
+		t.Fatal("same-length edit was missed")
+	}
+	design := filepath.Join(dir, "design.md")
+	if err := os.Rename(proposal, design); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(dir, directory.ModTime(), directory.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	renamed := requireRefresh(t, after)
+	if len(renamed.Changes[0].Artifacts) != 1 || renamed.Changes[0].Artifacts[0].Path != design || renamed.files[proposal] != nil {
+		t.Fatalf("rename left stale artifacts: %+v", renamed.Changes[0].Artifacts)
+	}
+	if same, err := Refresh(root, renamed); err != nil || same != renamed {
+		t.Fatalf("unchanged scan after rename returned a new snapshot or error %v", err)
+	}
+}
+
+func TestRefreshDiscoversNewOpenSpecDirectory(t *testing.T) {
+	root := t.TempDir()
+	before := mustLoad(t, root)
+	dir := filepath.Join(root, "openspec", "changes", "empty")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	after := requireRefresh(t, before)
+	if !after.Exists || len(after.Changes) != 1 || after.Changes[0].Dir != dir {
+		t.Fatalf("new OpenSpec directory produced %v", after.Changes)
+	}
+}
+
+func TestFileLoaderConcurrentSnapshots(t *testing.T) {
+	root := copyFixture(t)
+	want := mustLoad(t, root)
+	loader := newFileLoader(2)
+	var sessions sync.WaitGroup
+	for range 3 {
+		sessions.Go(func() {
+			got, err := loader.refresh(root, nil)
+			if err != nil || !sameLoadedSnapshot(got, want) {
+				t.Errorf("concurrent load disagrees with the initial snapshot, error %v", err)
+			}
+		})
+	}
+	sessions.Wait()
+}
+
+func TestRefreshUpdatesDependentValidation(t *testing.T) {
+	root := copyFixture(t)
+	before := mustLoad(t, root)
+	path := filepath.Join(before.Dir, "specs", "user-auth", "spec.md")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	after := requireRefresh(t, before)
+	if reflect.DeepEqual(before.ProblemsFor(SubjectChange, "harden-session-security"), after.ProblemsFor(SubjectChange, "harden-session-security")) {
+		t.Fatal("removing the main spec did not update problems for its pending delta")
+	}
+}
+
+func TestRefreshRetriesFileThatVanishedDuringLoad(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "openspec")
+	path := filepath.Join(dir, "changes", "example", "proposal.md")
+	writeFile(t, path, "## Why\nExample.\n")
+	fp, err := scanInventory(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := filepath.Join(root, "held.md")
+	if err := os.Rename(path, held); err != nil {
+		t.Fatal(err)
+	}
+	before, err := defaultFileLoader.snapshotFromInventory(root, dir, fp, nil, nil)
+	if err != nil || before.files[path] != nil {
+		t.Fatalf("vanished proposal was loaded or returned error %v", err)
+	}
+	if err := os.Rename(held, path); err != nil {
+		t.Fatal(err)
+	}
+	after := requireRefresh(t, before)
+	if after.Changes[0].Summary != "Example." {
+		t.Fatalf("restored proposal summary = %q", after.Changes[0].Summary)
+	}
+}
+
+func TestRefreshArchiveAndEmptyChange(t *testing.T) {
+	root := copyFixture(t)
+	before := mustLoad(t, root)
+	changes := filepath.Join(before.Dir, "changes")
+	archived := filepath.Join(changes, "archive", "2026-12-15-add-due-dates")
+	if err := os.Rename(filepath.Join(changes, "add-due-dates"), archived); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(changes, "new-empty"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	after := requireRefresh(t, before)
+	if _, ok := after.FindChange("add-due-dates"); ok {
+		t.Fatal("archived change remains in the active list")
+	}
+	if change, ok := after.FindChange("2026-12-15-add-due-dates"); !ok || !change.Archived || change.Dir != archived {
+		t.Fatalf("archive entry = %+v, found = %t", change, ok)
+	}
+	if change, ok := after.FindChange("new-empty"); !ok || len(change.Artifacts) != 0 {
+		t.Fatalf("new empty change = %+v, found = %t", change, ok)
+	}
+}
+
+func requireRefresh(t *testing.T, before *Snapshot) *Snapshot {
+	t.Helper()
+	after, err := Refresh(before.Root, before)
+	if err != nil || after == before {
+		t.Fatalf("expected a changed snapshot, got error %v", err)
+	}
+	fresh := mustLoad(t, before.Root)
+	if !sameLoadedSnapshot(after, fresh) {
+		t.Fatal("incremental snapshot differs from a fresh read of the same files")
+	}
+	return after
+}
+
+func sameLoadedSnapshot(a, b *Snapshot) bool {
+	if len(a.fingerprint.Changed(b.fingerprint)) != 0 {
+		return false
+	}
+	left, right := *a, *b
+	left.fingerprint, right.fingerprint = nil, nil
+	left.fingerprintSlots, right.fingerprintSlots = 0, 0
+	return reflect.DeepEqual(left, right)
 }
 
 func writeFile(t *testing.T, path, content string) {

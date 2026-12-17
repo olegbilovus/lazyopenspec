@@ -2,6 +2,7 @@ package spec
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -11,6 +12,25 @@ func TestNumberedLinesCountsFencedLines(t *testing.T) {
 	numberedLines(src, func(n int, _ string) { got = append(got, n) })
 	if want := []int{1, 5}; !reflect.DeepEqual(got, want) {
 		t.Errorf("numbered lines = %v, want %v (fenced lines are skipped but counted)", got, want)
+	}
+}
+
+func TestNumberedLinesPreservesLineBoundaries(t *testing.T) {
+	long := strings.Repeat("x", 4*1024*1024)
+	for _, tc := range []struct {
+		src  string
+		want []string
+	}{
+		{"", nil},
+		{"a\r\n\r\nb\r", []string{"a", "", "b"}},
+		{"a\n\n", []string{"a", ""}},
+		{"a\n" + long + "\nb", []string{"a"}},
+	} {
+		var got []string
+		numberedLines(tc.src, func(_ int, line string) { got = append(got, line) })
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("numbered lines for input of length %d = %q, want %q", len(tc.src), got, tc.want)
+		}
 	}
 }
 

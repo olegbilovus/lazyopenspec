@@ -56,12 +56,51 @@ var (
 var deltaOrder = []string{"ADDED", "MODIFIED", "REMOVED", "RENAMED"}
 
 func Validate(s *Snapshot) []Problem {
-	var out []Problem
-	for _, c := range s.Changes {
-		out = append(out, validateChange(s, c)...)
+	return validateSnapshot(s, nil)
+}
+
+func validateSnapshot(s, previous *Snapshot) []Problem {
+	oldSpecs := make(map[string]string)
+	oldChanges := make(map[string][]Artifact)
+	oldProblems := make(map[SubjectKind]map[string][]Problem)
+	if previous != nil {
+		for _, sp := range previous.Specs {
+			oldSpecs[sp.ID] = sp.Content
+		}
+		for _, c := range previous.Changes {
+			oldChanges[c.ID] = c.Artifacts
+		}
+		for _, p := range previous.Problems {
+			if oldProblems[p.Subject] == nil {
+				oldProblems[p.Subject] = make(map[string][]Problem)
+			}
+			oldProblems[p.Subject][p.ID] = append(oldProblems[p.Subject][p.ID], p)
+		}
 	}
+	var out []Problem
+	changedSpecs := make(map[string]bool)
 	for _, sp := range s.Specs {
-		out = append(out, validateSpec(sp)...)
+		old, ok := oldSpecs[sp.ID]
+		delete(oldSpecs, sp.ID)
+		if ok && old == sp.Content {
+			out = append(out, oldProblems[SubjectSpec][sp.ID]...)
+		} else {
+			changedSpecs[sp.ID] = true
+			out = append(out, validateSpec(sp)...)
+		}
+	}
+	for id := range oldSpecs {
+		changedSpecs[id] = true
+	}
+	for _, c := range s.Changes {
+		old, ok := oldChanges[c.ID]
+		if ok && slices.Equal(old, c.Artifacts) && !slices.ContainsFunc(c.Artifacts, func(a Artifact) bool {
+			return a.Kind == KindDelta && changedSpecs[a.Capability()]
+		}) {
+			out = append(out, oldProblems[SubjectChange][c.ID]...)
+		} else {
+			out = append(out, validateChange(s, c)...)
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]

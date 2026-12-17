@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -49,44 +50,96 @@ func runInput(dir, input string, args ...string) (string, error) {
 	return out.String(), err
 }
 
-// Read collects the branch and uncommitted files under openspecDir.
-func Read(root, openspecDir string) Status {
-	top, err := run(root, "rev-parse", "--show-toplevel")
+// ReadRepository collects status and, when requested, discovers linked worktrees.
+func ReadRepository(root, openspecDir string, discover bool) (Status, Worktrees) {
+	top, common, err := repositoryPaths(root, discover)
 	if err != nil {
-		return Status{}
+		return Status{}, Worktrees{}
 	}
-	top = strings.TrimSpace(top)
-	s := Status{IsRepo: true, Dirty: map[string]string{}}
+	if common == "" {
+		return readStatus(root, top, openspecDir), Worktrees{}
+	}
+	var workers sync.WaitGroup
+	var worktrees Worktrees
+	workers.Go(func() { worktrees, _ = discoverWorktrees(root, top, common) })
+	status := readStatus(root, top, openspecDir)
+	workers.Wait()
+	return status, worktrees
+}
 
-	if b, err := run(root, "branch", "--show-current"); err == nil {
-		s.Branch = strings.TrimSpace(b)
+func readStatus(root, top, openspecDir string) Status {
+	s := Status{IsRepo: true, Dirty: map[string]string{}}
+	out, err := run(root, "status", "--porcelain=v2", "--branch", "--no-ahead-behind", "-z", "--untracked-files=all", "--", openspecDir)
+	if err != nil {
+		// A failed status can still leave branch and HEAD available.
+		s.Branch = currentBranch(root)
+		if head, err := run(root, "rev-parse", "--verify", "HEAD"); err == nil {
+			s.Head = strings.TrimSpace(head)
+		}
+	} else {
+		parseStatus(&s, top, out)
 	}
-	if h, err := run(root, "rev-parse", "--verify", "HEAD"); err == nil {
-		s.Head = strings.TrimSpace(h)
+	if s.Branch == "(detached)" {
+		s.Branch = currentBranch(root) // a real branch may also have this name
 	}
 	if s.Branch == "" && s.Head != "" {
 		if h, err := run(root, "rev-parse", "--short", "HEAD"); err == nil {
 			s.Branch = "@" + strings.TrimSpace(h)
 		}
 	}
-
-	out, err := run(root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", openspecDir)
-	if err != nil {
-		return s
-	}
-	entries := strings.Split(out, "\x00")
-	for i := 0; i < len(entries); i++ {
-		e := entries[i]
-		if len(e) < 4 {
-			continue
-		}
-		code, path := e[:2], e[3:]
-		if strings.ContainsAny(code, "RC") {
-			i++ // -z puts the rename/copy source in the next field
-		}
-		s.Dirty[filepath.Join(top, filepath.FromSlash(path))] = code
-	}
 	return s
+}
+
+func currentBranch(root string) string {
+	out, err := run(root, "branch", "--show-current")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+func parseStatus(s *Status, top, out string) {
+	for out != "" {
+		var entry string
+		entry, out, _ = strings.Cut(out, "\x00")
+		switch {
+		case strings.HasPrefix(entry, "# branch.oid "):
+			if oid := strings.TrimPrefix(entry, "# branch.oid "); oid != "(initial)" {
+				s.Head = oid
+			}
+		case strings.HasPrefix(entry, "# branch.head "):
+			s.Branch = strings.TrimPrefix(entry, "# branch.head ")
+		case strings.HasPrefix(entry, "? "):
+			s.Dirty[filepath.Join(top, filepath.FromSlash(entry[2:]))] = "??"
+		default:
+			code, path := statusPath(entry)
+			if strings.HasPrefix(entry, "2 ") {
+				_, out, _ = strings.Cut(out, "\x00") // source path
+			}
+			if path != "" {
+				s.Dirty[filepath.Join(top, filepath.FromSlash(path))] = code
+			}
+		}
+	}
+}
+
+func statusPath(entry string) (code, path string) {
+	fields := 0
+	switch {
+	case strings.HasPrefix(entry, "1 "):
+		fields = 9
+	case strings.HasPrefix(entry, "2 "):
+		fields = 10
+	case strings.HasPrefix(entry, "u "):
+		fields = 11
+	default:
+		return "", ""
+	}
+	parts := strings.SplitN(entry, " ", fields)
+	if len(parts) != fields || len(parts[1]) != 2 {
+		return "", ""
+	}
+	return strings.ReplaceAll(parts[1], ".", " "), parts[fields-1]
 }
 
 // Diff returns the working-tree diff of path against HEAD. Untracked files
