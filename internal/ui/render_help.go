@@ -1,0 +1,201 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+func (m *Model) openHelpOverlay() {
+	if m.showThemes {
+		m.closeThemesOverlay(true)
+	}
+	m.closeSessionsOverlay()
+	m.showHelp = true
+	m.helpOffset = 0
+	m.clampHelpOffset()
+}
+
+func (m *Model) closeHelpOverlay() {
+	m.showHelp = false
+}
+
+func (m Model) helpModalWidth() int {
+	g := m.geometry()
+	mw := min(94, g.body.w)
+	if g.body.w > 8 {
+		mw = min(94, g.body.w-4)
+	}
+	return mw
+}
+
+func (m Model) helpLines() []string {
+	th := m.theme
+	innerW := max(m.helpModalWidth()-2, 1)
+	rows := [][2]string{
+		{"tab / shift+tab", "cycle panels"},
+		{"1 2 3 4 / 0", "jump to Changes, Specs, Archive, Activity / main"},
+		{"j k / up down", "move selection, or scroll when main is focused"},
+		{"g G", "top / bottom"},
+		{"enter / l", "focus main pane or jump from Activity"},
+		{"enter (Problems)", "open the selected source file or deletion diff"},
+		{"p", "open Problems for the selected change or spec"},
+		{"esc / h", "back to list (esc also clears selection/errors)"},
+		{"J K / ctrl+d ctrl+u", "scroll main pane by half a page"},
+		{"[ ]", "previous / next file tab"},
+		{"d", "toggle diff (git diff on Specs/Changes; version diff on Activity)"},
+		{"D", "toggle step / total diff base in Activity"},
+		{"e", "open the current file in $VISUAL / $EDITOR"},
+		{"y", "copy selected text in main pane"},
+		{"V / arrows", "start keyboard selection and move cursor"},
+		{"space / y / esc", "anchor, copy, or cancel keyboard selection"},
+		{"drag (main)", "select and auto-copy document text"},
+		{"f", "follow mode: jump to whatever the agents touch next"},
+		{"s", "sort changes by name / most recently edited"},
+		{"z", "zoom main pane"},
+		{"v", "toggle vertical stack (portrait) layout"},
+		{"t", "open color theme picker (live preview)"},
+		{"x", "open session switcher with full directory paths"},
+		{"c", "clear activity log"},
+		{"r", "force reload"},
+		{"q", "quit"},
+	}
+	lines := make([]string, 0, len(rows)+5)
+	lines = append(lines, "")
+	for _, r := range rows {
+		if innerW < 70 {
+			lines = append(lines, "  "+th.key.Render(r[0]))
+			for _, part := range strings.Split(ansi.Wordwrap(r[1], max(innerW-4, 1), ""), "\n") {
+				lines = append(lines, "    "+th.keyDesc.Render(part))
+			}
+		} else {
+			lines = append(lines, "  "+th.key.Render(fmt.Sprintf("%-22s", r[0]))+th.keyDesc.Render(r[1]))
+		}
+	}
+	lines = append(lines, "")
+	legend1 := "  " + th.muted.Render("Legend:   ") +
+		th.freshSt.Render("●") + th.muted.Render(" edited <15s   ") +
+		th.warmSt.Render("●") + th.muted.Render(" edited <2m   ") +
+		th.modSt.Render("M") + th.muted.Render(" uncommitted   ") +
+		th.addSt.Render("+") + th.muted.Render(" untracked")
+	legend2 := "  " + th.muted.Render("Activity: ") +
+		th.addSt.Render("+") + th.muted.Render(" created   ") +
+		th.modSt.Render("~") + th.muted.Render(" edited   ") +
+		th.title.Render("▸") + th.muted.Render(" progress   ") +
+		th.renSt.Render("✓") + th.muted.Render(" archived   ") +
+		th.remSt.Render("-") + th.muted.Render(" removed")
+	legend3 := "  " + th.muted.Render("Changes:  ") +
+		th.muted.Render("P D S T = proposal, design, spec deltas, tasks   ") +
+		th.modSt.Render("ΔN") + th.muted.Render(" pending deltas")
+	legend4 := "  " + th.muted.Render("Problems: ") +
+		th.remSt.Render("✗ N") + th.muted.Render(" validation problems (click to open the Problems tab)   ") +
+		th.remSt.Render("✗") + th.muted.Render(" error   ") +
+		th.modSt.Render("!") + th.muted.Render(" warning")
+	legend5 := "  " + th.remSt.Render("N conflicts / !N") + th.muted.Render(" overlapping changes (click to see both sources)")
+	for _, leg := range []string{legend1, legend2, legend3, legend4, legend5} {
+		if innerW > 4 && ansi.StringWidth(leg) > innerW {
+			wrapped := strings.Split(ansi.Wordwrap(leg, innerW-2, ""), "\n")
+			for i, wl := range wrapped {
+				if i > 0 {
+					wl = "  " + strings.TrimLeft(wl, " ")
+				}
+				lines = append(lines, wl)
+			}
+		} else {
+			lines = append(lines, leg)
+		}
+	}
+	return lines
+}
+
+func (m Model) helpModalRect() rect {
+	g := m.geometry()
+	mw := m.helpModalWidth()
+	desired := len(m.helpLines()) + 4 // 2 borders + blank + hint footer
+	maxH := g.body.h
+	if g.body.h > 4 {
+		maxH = g.body.h - 2
+	}
+	mh := min(desired, maxH)
+	mx := g.body.x + max((g.body.w-mw)/2, 0)
+	my := g.body.y + max((g.body.h-mh)/2, 0)
+	return rect{x: mx, y: my, w: mw, h: mh}
+}
+
+func (m Model) helpVisibleHeight() int {
+	r := m.helpModalRect()
+	h := max(r.h-2, 0)
+	return max(h-2, 1) // reserve blank + hint footer inside box
+}
+
+func (m *Model) clampHelpOffset() {
+	total := len(m.helpLines())
+	vis := m.helpVisibleHeight()
+	m.helpOffset = clamp(m.helpOffset, 0, max(total-vis, 0))
+}
+
+func (m *Model) handleHelpKey(msg tea.KeyPressMsg) tea.Cmd {
+	switch msg.String() {
+	case "ctrl+c":
+		return tea.Quit
+	case "esc", "?", "q":
+		m.closeHelpOverlay()
+	case "j", "down":
+		m.helpOffset++
+		m.clampHelpOffset()
+	case "k", "up":
+		m.helpOffset--
+		m.clampHelpOffset()
+	case "g", "home":
+		m.helpOffset = 0
+	case "G", "end":
+		m.helpOffset = 1 << 20
+		m.clampHelpOffset()
+	case "J", "ctrl+d", "pgdown":
+		m.helpOffset += max(m.helpVisibleHeight()/2, 1)
+		m.clampHelpOffset()
+	case "K", "ctrl+u", "pgup":
+		m.helpOffset -= max(m.helpVisibleHeight()/2, 1)
+		m.clampHelpOffset()
+	}
+	return nil
+}
+
+func (m *Model) handleHelpWheel(delta int) {
+	m.helpOffset += delta * scrollStep
+	m.clampHelpOffset()
+}
+
+func (m *Model) handleHelpClick(mouse tea.Mouse) {
+	if !m.helpModalRect().contains(mouse.X, mouse.Y) {
+		m.closeHelpOverlay()
+	}
+}
+
+func (m Model) renderHelpOverlay(r rect) string {
+	th := m.theme
+	h := max(r.h-2, 0)
+	lines := m.helpLines()
+	vis := m.helpVisibleHeight()
+	off := clamp(m.helpOffset, 0, max(len(lines)-vis, 0))
+	end := min(len(lines), off+vis)
+
+	rows := append([]string(nil), lines[off:end]...)
+	for len(rows) < vis {
+		rows = append(rows, "")
+	}
+	hint := func(k, d string) string { return th.key.Render(k) + " " + th.keyDesc.Render(d) }
+	hints := []string{hint("j/k", "scroll"), hint("esc/?/q", "close")}
+	rows = append(rows, "", "  "+strings.Join(hints, "  "))
+	if len(rows) > h {
+		rows = rows[:h]
+	}
+
+	footer := ""
+	if len(lines) > vis {
+		footer = th.muted.Render(fmt.Sprintf("%d-%d of %d", off+1, end, len(lines)))
+	}
+	return box(th, th.title.Render("Keys"), footer, strings.Join(rows, "\n"), r.w, r.h, true)
+}
