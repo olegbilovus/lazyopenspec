@@ -1,0 +1,215 @@
+package ui
+
+import (
+	tea "charm.land/bubbletea/v2"
+)
+
+func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
+	if m.showThemes {
+		return m.handleThemeKey(msg)
+	}
+	if m.showSessions {
+		return m.handleSessionKey(msg)
+	}
+	if m.showHelp {
+		return m.handleHelpKey(msg)
+	}
+	key := msg.String()
+	if m.keySel.active {
+		switch key {
+		case "esc":
+			m.clearSelection()
+			return nil
+		case "up", "down", "left", "right", " ", "space":
+			m.keyboardSelectionKey(key)
+			return nil
+		case "y":
+			if m.keySel.anchored {
+				return m.copySelection()
+			}
+			return nil
+		}
+	}
+	switch key {
+	case "q", "ctrl+c":
+		return tea.Quit
+	case "?":
+		m.openHelpOverlay()
+	case "V":
+		m.startKeyboardSelection()
+	case "p":
+		if (m.focus == panelChanges || m.focus == panelSpecs || m.focus == panelMain) && !m.fromActivity {
+			t := m.target()
+			if t.ok && (t.panel == panelChanges || t.panel == panelSpecs) && len(m.problemsFor(t))+len(m.conflictsByItem[t.key()]) > 0 {
+				m.tabs[t.key()] = problemsTabKey
+				m.setFocus(panelMain)
+			}
+		}
+	case "t":
+		m.openThemesOverlay()
+	case "x":
+		m.openSessionsOverlay()
+	case "tab":
+		m.setFocus((m.focus + 1) % (numLists + 1))
+	case "shift+tab":
+		m.setFocus((m.focus + numLists) % (numLists + 1))
+	case "1", "2", "3", "4":
+		m.setFocus(panelID(key[0] - '1'))
+	case "0":
+		m.setFocus(panelMain)
+	case "enter", "l", "right":
+		if m.focus == panelActivity {
+			if row, ok := m.activityRowAt(m.cursors[panelActivity]); ok {
+				m.jumpTo(m.activity[row.entryIdx].event)
+			}
+		} else if m.focus < numLists {
+			m.setFocus(panelMain)
+		} else if key == "enter" && m.onProblemsTab() {
+			m.openProblem(m.problemCursor)
+		}
+	case "esc":
+		if m.err != nil {
+			m.err = nil
+		} else if m.sel.hasRange() || m.sel.dragging {
+			m.clearSelection()
+		} else if m.focus == panelMain {
+			if m.fromActivity {
+				m.setFocus(panelActivity)
+			} else {
+				m.setFocus(m.lastList)
+			}
+		}
+	case "h", "left":
+		if m.focus == panelMain {
+			if m.fromActivity {
+				m.setFocus(panelActivity)
+			} else {
+				m.setFocus(m.lastList)
+			}
+		}
+	case "j", "down":
+		m.scrollOrMove(1)
+	case "k", "up":
+		m.scrollOrMove(-1)
+	case "g", "home":
+		m.scrollOrMove(-1 << 20)
+	case "G", "end":
+		m.scrollOrMove(1 << 20)
+	case "J", "ctrl+d", "pgdown":
+		m.vp.HalfPageDown()
+	case "K", "ctrl+u", "pgup":
+		m.vp.HalfPageUp()
+	case "]":
+		m.fromActivity = false
+		m.activeActivity = activityRowID{}
+		m.cycleTab(1)
+	case "[":
+		m.fromActivity = false
+		m.activeActivity = activityRowID{}
+		m.cycleTab(-1)
+	case "d":
+		m.diffMode = !m.diffMode
+	case "D":
+		if _, _, ok := m.currentActivityVersion(); ok {
+			if !m.diffMode {
+				m.diffMode = true
+				m.diffTotal = true
+			} else {
+				m.diffTotal = !m.diffTotal
+			}
+		}
+	case "f", "F":
+		m.follow = !m.follow
+	case "s":
+		m.sortRecent = !m.sortRecent
+		m.indexViewSnapshot()
+		if i := m.indexOf(panelChanges, m.selected[panelChanges]); i >= 0 {
+			m.cursors[panelChanges] = i
+		}
+		m.clampAll()
+	case "z":
+		m.clearSelection()
+		m.zoom = !m.zoom
+		m.clampAll()
+	case "v":
+		m.clearSelection()
+		// Flip the current layout; this pins it until toggled again.
+		if m.portrait() {
+			m.portraitMode = PortraitNever
+		} else {
+			m.portraitMode = PortraitAlways
+		}
+		m.clampAll()
+	case "r":
+		var cmds []tea.Cmd
+		for _, s := range m.repositoryMembers() {
+			cmds = append(cmds, m.loadCmd(s, true))
+			cmds = append(cmds, m.refreshGitFor(s))
+		}
+		return tea.Batch(cmds...)
+	case "c":
+		m.activity = nil
+		m.expandedActivity = ""
+		m.fromActivity = false
+		m.activeActivity = activityRowID{}
+		m.cursors[panelActivity] = 0
+		m.offsets[panelActivity] = 0
+		m.clampAll()
+	case "e":
+		return m.editCmd()
+	case "y":
+		if m.sel.hasRange() {
+			return m.copySelection()
+		}
+	}
+	return nil
+}
+
+func (m *Model) setFocus(p panelID) {
+	if p != m.focus {
+		m.clearSelection()
+	}
+	m.focus = p
+	defer m.clampAll() // squashed panel heights depend on focus
+	if p < numLists && p != panelActivity {
+		m.lastList = p
+		m.fromActivity = false
+		m.activeActivity = activityRowID{}
+	}
+	if p == panelActivity {
+		if m.cursors[panelActivity] < len(m.activityRows()) {
+			m.activateActivityRow(m.cursors[panelActivity])
+		}
+	}
+}
+
+func (m *Model) scrollOrMove(delta int) {
+	if m.focus == panelMain {
+		if m.onProblemsTab() {
+			m.moveProblemCursor(delta)
+			return
+		}
+		switch {
+		case delta <= -1<<20:
+			m.vp.GotoTop()
+		case delta >= 1<<20:
+			m.vp.GotoBottom()
+		case delta > 0:
+			m.vp.ScrollDown(delta)
+		default:
+			m.vp.ScrollUp(-delta)
+		}
+		return
+	}
+	m.cursors[m.focus] += delta
+	m.clampAll()
+	if m.focus == panelActivity {
+		if m.cursors[panelActivity] < len(m.activityRows()) {
+			m.activateActivityRow(m.cursors[panelActivity])
+		}
+		return
+	}
+	m.lastList = m.focus
+	m.fromActivity = false
+	m.activeActivity = activityRowID{}
+}
