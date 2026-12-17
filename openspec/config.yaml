@@ -9,6 +9,10 @@ context: |
   - Use stat-based polling rather than fsnotify so macOS file-descriptor limits and atomic temp-file renames work without special cases.
   - Git integration is optional and must always set `GIT_OPTIONAL_LOCKS=0` so the viewer never takes `.git/index.lock` while agents commit.
 
+  Codex implementation workflow:
+  - The main agent delegates OpenSpec apply implementation and all other code changes in this repository to a subagent using the latest available model in the Terra family with reasoning effort `high`. Check the available subagent models at delegation time.
+  - When the subagent finishes, the main agent reviews the diff and verifies the result. If it finds an issue, it sends the finding back to the same subagent for a fix, then reviews and verifies the revised work before reporting completion.
+
 rules:
   proposal:
     - Explicitly call out any impact on keyboard shortcuts, CLI flags, or cross-platform behavior (macOS, Linux, Windows).
