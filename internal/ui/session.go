@@ -80,6 +80,7 @@ type sessionState struct {
 	docRows       []rowMeta         // per-line selection metadata for docLines; nil unless vp shows a rendered diff
 	docSelectable bool              // whether vp currently shows selectable doc content
 	sel           selection         // active mouse drag selection in vp
+	keySel        keyboardSelection
 	diffs         map[string]diffMsg
 	diffReq       map[string]bool
 

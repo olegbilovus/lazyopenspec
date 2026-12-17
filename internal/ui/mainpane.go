@@ -167,6 +167,7 @@ func (m *Model) syncMain() tea.Cmd {
 	}
 	m.mainKey, m.viewKey, m.rawContent = contentKey, viewKey, tb.content
 	m.sel = selection{}
+	m.keySel = keyboardSelection{}
 
 	m.vp.SetWidth(w)
 	m.vp.SetHeight(vpH)
@@ -219,6 +220,7 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 	}
 	m.mainKey, m.viewKey, m.rawContent = contentKey, viewKey, ver.content
 	m.sel = selection{}
+	m.keySel = keyboardSelection{}
 
 	m.vp.SetWidth(w)
 	m.vp.SetHeight(vpH)

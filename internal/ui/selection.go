@@ -18,13 +18,14 @@ type docPos struct {
 type selection struct {
 	dragging bool
 	active   bool
+	single   bool
 	anchor   docPos
 	head     docPos
 }
 
 // hasRange reports whether a non-empty selection range is currently highlighted.
 func (s selection) hasRange() bool {
-	return s.active && s.anchor != s.head
+	return s.active && (s.single || s.anchor != s.head)
 }
 
 // normalized returns the selection endpoints ordered top-left to bottom-right.
