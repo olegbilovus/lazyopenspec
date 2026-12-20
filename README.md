@@ -98,7 +98,7 @@ podman build -t lazyopenspec:local .
 ## What it shows
 
 - **Changes (`[1]`)**: every active change under `openspec/changes/`. `PDST` lights up as `proposal.md`, `design.md`, spec deltas, and `tasks.md` appear. The progress bar counts top-level checkboxes the same way `openspec list` does.
-- **Specs (`[2]`)**: main specs with requirement counts. `Δ2` means two active changes have deltas targeting that spec; open the spec and press `]` (or click a pending change name in the header) to read them side by side.
+- **Specs (`[2]`)**: the opened checkout’s project config, when present, followed by main specs with requirement counts. `Δ2` means two active changes have deltas targeting that spec; open the spec and press `]` (or click a pending change name in the header) to read them side by side.
 - **Archive (`[3]`)**: archived changes, newest first.
 - **Activity (`[4]`)**: grouped file edits with in-memory version history (`v1..vN`), task progress (`tasks 4/10 → 5/10`), requirement count changes, and archives, newest first. Selecting or clicking a file expands its captured versions underneath; `enter` jumps to the item (including automatically re-linked archived changes).
 - **Problems**: a red or yellow `✗ N` chip in a change or spec header, plus a `Problems` tab, list validation problems in files that exist (same rules as `openspec validate`, plus what `openspec archive` would refuse). `j`/`k` select a row and `enter` or a click opens its file. Changes with errors are not counted as "ready to archive". Nothing is reported for work that is merely incomplete, such as a change with only a proposal.

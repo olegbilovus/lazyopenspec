@@ -126,6 +126,17 @@ type Spec struct {
 	Content      string
 }
 
+// ConfigID identifies the project configuration in UI and activity events.
+const ConfigID = "/config"
+
+// Config is the unparsed project configuration file.
+type Config struct {
+	Path    string
+	Name    string
+	Content string
+	ModTime time.Time
+}
+
 // Snapshot is a point-in-time read of an OpenSpec tree.
 type Snapshot struct {
 	Root    string // repository root (parent of openspec/)
@@ -134,7 +145,7 @@ type Snapshot struct {
 	Changes []Change
 	Archive []Change
 	Specs   []Spec
-	Config  string // path to config.yaml or project.md, if any
+	Config  *Config // nil when no readable project config exists
 
 	// Problems are the validation findings for active changes and main specs,
 	// ordered by subject, then errors before warnings, then file and line.

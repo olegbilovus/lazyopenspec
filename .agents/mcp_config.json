@@ -1,0 +1,1 @@
+{"mcpServers":{"playwright":{"command":"cmd.exe","args":["/c","npx.cmd","-y","@playwright/mcp@latest"]}}}

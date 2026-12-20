@@ -86,6 +86,15 @@ func Diff(prev, next *Snapshot, now time.Time) []Event {
 		emit(EventRemoved, ItemChange, id, "", "change removed")
 	}
 
+	switch {
+	case prev.Config == nil && next.Config != nil:
+		emit(EventCreated, ItemSpec, ConfigID, next.Config.Name, "new config")
+	case prev.Config != nil && next.Config == nil:
+		emit(EventRemoved, ItemSpec, ConfigID, prev.Config.Name, "config removed")
+	case prev.Config != nil && next.Config != nil && (prev.Config.Name != next.Config.Name || prev.Config.Content != next.Config.Content || !prev.Config.ModTime.Equal(next.Config.ModTime)):
+		emit(EventEdited, ItemSpec, ConfigID, next.Config.Name, "edited")
+	}
+
 	prevSpecs := map[string]Spec{}
 	for _, s := range prev.Specs {
 		prevSpecs[s.ID] = s

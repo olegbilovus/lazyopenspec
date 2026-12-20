@@ -372,3 +372,77 @@ func TestHelpModalCenteredScrollableAndDismissible(t *testing.T) {
 		t.Fatalf("q inside help should close modal without quitting: showHelp=%v cmd=%v", m.showHelp, cmd)
 	}
 }
+
+func TestConfigNavigationAndActivity(t *testing.T) {
+	m := fixtureModel(t, 120, 40)
+	m = step(t, m, key("2"))
+	if m.idAt(panelSpecs, 0) != spec.ConfigID || m.target().spec.ID != spec.ConfigID {
+		t.Fatal("config is not first")
+	}
+	tabs := m.tabsFor(m.target())
+	if len(tabs) != 1 || tabs[0].key != "config.yaml" {
+		t.Fatalf("tabs = %+v", tabs)
+	}
+	m = step(t, m, key("j"))
+	if m.idAt(panelSpecs, m.cursors[panelSpecs]) == spec.ConfigID {
+		t.Fatal("j did not select a spec")
+	}
+	m = step(t, m, key("g"))
+	if m.idAt(panelSpecs, m.cursors[panelSpecs]) != spec.ConfigID {
+		t.Fatal("g did not select config")
+	}
+	old := m.snap
+	next := *old
+	config := *old.Config
+	config.Content += "\ncontext: edited\n"
+	config.ModTime = config.ModTime.Add(time.Second)
+	next.Config = &config
+	m = step(t, m, loadedMsg{snap: &next})
+	if len(m.activity) == 0 || m.activity[0].event.ID != spec.ConfigID || len(m.activity[0].versions) != 2 {
+		t.Fatalf("activity = %+v", m.activity)
+	}
+	m.jumpTo(m.activity[0].event)
+	if m.focus != panelSpecs || m.selected[panelSpecs] != spec.ConfigID {
+		t.Fatal("activity jump failed")
+	}
+	next.Config = nil
+	m = step(t, m, loadedMsg{snap: &next})
+	if m.idAt(panelSpecs, 0) == spec.ConfigID {
+		t.Fatal("removed config still listed")
+	}
+	if _, _, _, ok := m.resolveEvent(spec.Event{Item: spec.ItemSpec, ID: spec.ConfigID}); ok {
+		t.Fatal("removed config resolves")
+	}
+}
+
+func TestConfigListPositionsAndClick(t *testing.T) {
+	m := fixtureModel(t, 120, 40)
+	m = step(t, m, key("2"))
+	if !strings.Contains(ansi.Strip(m.renderPanel(panelSpecs, m.geometry().panels[panelSpecs])), "1 of 5") {
+		t.Fatal("incorrect list footer")
+	}
+	m = step(t, m, key("G"))
+	if m.cursors[panelSpecs] != m.count(panelSpecs)-1 {
+		t.Fatal("G did not move to last row")
+	}
+	m = step(t, m, key("k"))
+	m = step(t, m, key("g"))
+	m = step(t, m, key("j"))
+	r := m.geometry().listContent(panelSpecs)
+	m = step(t, m, tea.MouseClickMsg{X: r.x, Y: r.y, Button: tea.MouseLeft})
+	if m.idAt(panelSpecs, m.cursors[panelSpecs]) != spec.ConfigID {
+		t.Fatal("click did not select config")
+	}
+	only := cloneSnapshot(m.snap)
+	only.Specs = nil
+	m = step(t, m, loadedMsg{snap: only})
+	if m.count(panelSpecs) != 1 || strings.Contains(ansi.Strip(m.renderPanel(panelSpecs, m.geometry().panels[panelSpecs])), "no specs yet") {
+		t.Fatal("config-only list incorrect")
+	}
+	none := cloneSnapshot(only)
+	none.Config = nil
+	m = step(t, m, loadedMsg{snap: none})
+	if m.count(panelSpecs) != 0 {
+		t.Fatal("config row remained")
+	}
+}

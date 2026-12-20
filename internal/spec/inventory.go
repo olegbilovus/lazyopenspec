@@ -60,12 +60,15 @@ func (l fileLoader) snapshotFromInventory(root, dir string, fp Fingerprint, prev
 		return nil, fmt.Errorf("%s is not a directory", dir)
 	}
 	s.Exists = true
-	s.Config = configPath(dir, fp)
+	config := configPath(dir, fp)
 	s.files = make(map[string]*loadedFile)
 	prefix := dir + string(filepath.Separator)
 	clean := unchangedChanges(prev, prefix, changed)
 	updated := make(map[string]*Change)
 	files := inventoryFiles{snapshot: s, previous: prev}
+	if config != "" {
+		files.collectConfig(config)
+	}
 	for path, entry := range fp {
 		rel := filepath.ToSlash(strings.TrimPrefix(path, prefix))
 		group, artifact := changeLocation(rel)
@@ -89,12 +92,10 @@ func (l fileLoader) snapshotFromInventory(root, dir string, fp Fingerprint, prev
 }
 
 func configPath(dir string, fp Fingerprint) string {
-	for _, name := range []string{"config.yaml", "project.md"} {
+	for _, name := range []string{"config.yaml", "config.yml"} {
 		path := filepath.Join(dir, name)
-		if entry, ok := fp[path]; ok && !entry.mode.IsDir() {
-			if info, err := os.Stat(path); err == nil && !info.IsDir() {
-				return path
-			}
+		if entry, ok := fp[path]; ok && entry.mode.IsRegular() {
+			return path
 		}
 	}
 	return ""

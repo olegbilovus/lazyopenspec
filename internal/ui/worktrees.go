@@ -104,6 +104,10 @@ func (m *Model) focusWorktreeItems() {
 		}
 		for i := range m.count(panel) {
 			id := m.idAt(panel, i)
+			if panel == panelSpecs && id == spec.ConfigID {
+				m.cursors[panel], m.selected[panel] = i, id
+				break
+			}
 			origins := m.repositoryView.origins[id]
 			if slices.ContainsFunc(origins, func(o itemOrigin) bool { return o.session == m.id }) {
 				m.cursors[panel], m.selected[panel] = i, id
@@ -268,6 +272,12 @@ func (m Model) viewSnapshot() *spec.Snapshot {
 }
 
 func (m Model) viewID(origin itemOrigin) string {
+	if origin.panel == panelSpecs && origin.native == spec.ConfigID {
+		if origin.session == m.id {
+			return spec.ConfigID
+		}
+		return ""
+	}
 	if m.repositoryView != nil && origin.panel != panelArchive {
 		return m.repositoryView.ids[origin]
 	}

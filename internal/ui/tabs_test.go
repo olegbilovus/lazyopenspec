@@ -1,12 +1,15 @@
 package ui
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/olegbilovus/lazyopenspec/internal/gitx"
 )
 
 func TestHeaderRow4TabClicksAndOverflow(t *testing.T) {
@@ -176,7 +179,8 @@ func TestHeaderRow3ChipsAndPendingDeltaClicks(t *testing.T) {
 
 	t.Run("spec row 3 pending delta click opens delta tab", func(t *testing.T) {
 		m := fixtureModel(t, 140, 40)
-		m = step(t, m, key("2")) // Specs -> data-export (has pending delta from add-csv-export-filters)
+		m = step(t, m, key("2")) // Specs starts with config
+		m = step(t, m, key("j")) // data-export has pending delta
 		g := m.geometry()
 		w, _ := m.mainInner()
 		_, hits := m.specHeaderRow3(m.target().spec, w)
@@ -206,4 +210,49 @@ func TestHeaderRow3ChipsAndPendingDeltaClicks(t *testing.T) {
 			t.Error("clicking header tab should clear fromActivity")
 		}
 	})
+}
+
+func TestConfigTabAndLiveEdit(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", exe)
+	m := fixtureModel(t, 120, 20)
+	m = step(t, m, key("2"))
+	next := cloneSnapshot(m.snap)
+	c := *next.Config
+	c.Content = strings.Repeat("arbitrary: [bad\n", 80)
+	c.ModTime = c.ModTime.Add(time.Second)
+	next.Config = &c
+	m = step(t, m, loadedMsg{snap: next})
+	tb, ok := m.currentTab(m.target())
+	if !ok || tb.path != c.Path || tb.key != c.Name || len(m.tabsFor(m.target())) != 1 {
+		t.Fatalf("tab: %+v", tb)
+	}
+	if m.editCmd() == nil {
+		t.Fatal("editor command missing")
+	}
+	if len(m.problemsFor(m.target())) != 0 {
+		t.Fatal("config gained validation problems")
+	}
+	if !strings.Contains(ansi.Strip(strings.Join(m.specHeader(m.target().spec, 100), "\n")), "config.yaml") {
+		t.Fatal("header missing config name")
+	}
+	m.vp.SetYOffset(5)
+	newer := cloneSnapshot(next)
+	c2 := c
+	c2.Content += "edited\n"
+	c2.ModTime = c2.ModTime.Add(time.Second)
+	newer.Config = &c2
+	m = step(t, m, loadedMsg{snap: newer})
+	if m.vp.YOffset() != 5 {
+		t.Fatalf("scroll offset = %d", m.vp.YOffset())
+	}
+	m = step(t, m, gitMsg{sessionID: m.id, status: gitx.Status{IsRepo: true, Dirty: map[string]string{tb.path: " M"}}})
+	m = step(t, m, key("d"))
+	if !m.diffMode {
+		t.Fatal("diff not enabled")
+	}
 }

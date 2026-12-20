@@ -141,3 +141,20 @@ func TestResizeKeepsCurrentDiff(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigResponsiveAndHelp(t *testing.T) {
+	for _, size := range [][2]int{{60, 90}, {40, 10}} {
+		m := fixtureModel(t, size[0], size[1])
+		m = step(t, m, key("2"))
+		row := ansi.Strip(m.renderRow(panelSpecs, 0, size[0]-2, true, true))
+		if !strings.Contains(row, "config.yaml") || strings.Contains(row, "req") {
+			t.Fatalf("%dx%d row: %q", size[0], size[1], row)
+		}
+	}
+	m := fixtureModel(t, 120, 60)
+	m = step(t, m, key("?"))
+	help := ansi.Strip(m.renderHelpOverlay(rect{x: 0, y: 0, w: 120, h: 60}))
+	if !strings.Contains(help, "project config appears first") {
+		t.Fatalf("missing config legend: %s", help)
+	}
+}

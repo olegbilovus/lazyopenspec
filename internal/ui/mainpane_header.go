@@ -127,6 +127,9 @@ func (m Model) changeHeader(c spec.Change, w int) []string {
 
 func (m Model) specHeaderRow3(s spec.Spec, w int) (string, []headerHit) {
 	th := m.theme
+	if s.ID == spec.ConfigID {
+		return "", nil
+	}
 	stats := fmt.Sprintf("%d requirements  %d scenarios", s.Requirements, s.Scenarios)
 	prefix, hits := m.conflictChip(targetKey(panelSpecs, s.ID), w)
 	line3 := " " + prefix + th.muted.Render(stats)
@@ -170,6 +173,9 @@ func (m Model) specHeaderRow3(s spec.Spec, w int) (string, []headerHit) {
 
 func (m Model) specHeader(s spec.Spec, w int) []string {
 	th := m.theme
+	if s.ID == spec.ConfigID {
+		return []string{spread(" "+th.bold.Render(s.Title), th.muted.Render("edited "+m.ageLabel(s.ModTime))+" ", w), "", ""}
+	}
 	title := s.Title
 	if title == "" {
 		title = m.nativeID(s.ID)

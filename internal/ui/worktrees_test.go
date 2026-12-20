@@ -2,9 +2,12 @@ package ui
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/olegbilovus/lazyopenspec/internal/gitx"
 	"github.com/olegbilovus/lazyopenspec/internal/spec"
@@ -54,5 +57,40 @@ func TestReconcileWorktreesDeduplicatesExplicitSessions(t *testing.T) {
 	}})
 	if len(m.sessions) != 2 || m.sessions[1].id != linkedID || m.sessions[1].discovered {
 		t.Fatal("discovery replaced or duplicated an explicit session")
+	}
+}
+
+func TestCombinedWorktreeConfig(t *testing.T) {
+	m, _, linked := multiSessionModel(t, 120, 40, false)
+	group := gitx.Worktrees{Key: "fixture", Roots: []gitx.Worktree{{Root: m.root}, {Root: linked}}}
+	m = step(t, m, gitMsg{sessionID: m.id, worktrees: group})
+	if m.viewSnapshot().Config == nil || m.count(panelSpecs) != len(m.viewSnapshot().Specs)+1 || m.idAt(panelSpecs, 0) != spec.ConfigID {
+		t.Fatal("expected one active config")
+	}
+	row := ansi.Strip(m.renderRow(panelSpecs, 0, 100, true, true))
+	if strings.Contains(row, "[") || strings.Contains(row, "req") {
+		t.Fatalf("unexpected config markers: %q", row)
+	}
+	next := cloneSnapshot(m.sessions[1].snap)
+	c := *next.Config
+	c.Content += "edited"
+	c.ModTime = c.ModTime.Add(time.Second)
+	next.Config = &c
+	before := len(m.activity)
+	m = step(t, m, loadedMsg{sessionID: m.sessions[1].id, snap: next})
+	if len(m.activity) != before || m.viewSnapshot().Config.Content == c.Content {
+		t.Fatal("other checkout leaked into active view")
+	}
+	active := cloneSnapshot(m.snap)
+	active.Config = nil
+	m = step(t, m, loadedMsg{sessionID: m.id, snap: active})
+	if m.viewSnapshot().Config != nil || m.idAt(panelSpecs, 0) == spec.ConfigID {
+		t.Fatal("linked config appeared without active config")
+	}
+	// Switching to a worktree session whose Specs selection is unset should focus its config row.
+	m.sessions[1].selected[panelSpecs] = ""
+	m.switchSession(1)
+	if m.selected[panelSpecs] != spec.ConfigID || m.cursors[panelSpecs] != 0 {
+		t.Fatalf("switchSession did not focus config: selected=%q cursor=%d", m.selected[panelSpecs], m.cursors[panelSpecs])
 	}
 }
