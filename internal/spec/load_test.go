@@ -599,6 +599,128 @@ func TestFindRoot(t *testing.T) {
 	})
 }
 
+func TestFindRootSkipsGlobalAppDataDirs(t *testing.T) {
+	envs := []struct {
+		name     string
+		fileName string
+	}{
+		{"XDG_CONFIG_HOME", "config.json"},
+		{"XDG_DATA_HOME", "projects.json"},
+		{"XDG_CACHE_HOME", "projects.json"},
+	}
+	if runtime.GOOS == "windows" {
+		envs = append(envs,
+			struct{ name, fileName string }{"LOCALAPPDATA", "projects.json"},
+			struct{ name, fileName string }{"APPDATA", "config.json"},
+		)
+	}
+
+	for _, tc := range envs {
+		t.Run(tc.name, func(t *testing.T) {
+			base, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			parent := filepath.Join(base, "global")
+			writeFile(t, filepath.Join(parent, "openspec", tc.fileName), "{}\n")
+
+			// On Windows, t.TempDir() sits under the host's LOCALAPPDATA; keep
+			// the real host LOCALAPPDATA ignored while this subtest overrides it.
+			if tc.name == "LOCALAPPDATA" {
+				if orig := os.Getenv("LOCALAPPDATA"); orig != "" {
+					t.Setenv("XDG_CACHE_HOME", orig)
+				}
+			}
+			t.Setenv(tc.name, parent)
+
+			noProject := filepath.Join(parent, "Temp", "project-without-openspec")
+			if err := os.MkdirAll(noProject, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			got, err := FindRoot(noProject)
+			if err != nil {
+				t.Fatalf("FindRoot(%q): %v", noProject, err)
+			}
+			if got != noProject {
+				t.Errorf("FindRoot(%q) = %q, want %q (should skip %s=%q)", noProject, got, noProject, tc.name, parent)
+			}
+
+			realRepo := filepath.Join(parent, "Temp", "real-repo")
+			if err := os.MkdirAll(filepath.Join(realRepo, "openspec"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			realSrc := filepath.Join(realRepo, "src")
+			if err := os.MkdirAll(realSrc, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			got, err = FindRoot(realSrc)
+			if err != nil {
+				t.Fatalf("FindRoot(%q): %v", realSrc, err)
+			}
+			if got != realRepo {
+				t.Errorf("FindRoot(%q) = %q, want %q", realSrc, got, realRepo)
+			}
+		})
+	}
+
+	t.Run("default XDG dirs under home", func(t *testing.T) {
+		base, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		fakeHome := filepath.Join(base, "home")
+		t.Setenv("XDG_CONFIG_HOME", "")
+		t.Setenv("XDG_DATA_HOME", "")
+		t.Setenv("XDG_CACHE_HOME", "")
+		t.Setenv("HOME", fakeHome)
+		t.Setenv("USERPROFILE", fakeHome)
+
+		for _, rel := range [][]string{{".config"}, {".local", "share"}, {".cache"}} {
+			parent := filepath.Join(append([]string{fakeHome}, rel...)...)
+			writeFile(t, filepath.Join(parent, "openspec", "projects.json"), "{}\n")
+
+			noProject := filepath.Join(parent, "Temp", "project-without-openspec")
+			if err := os.MkdirAll(noProject, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			got, err := FindRoot(noProject)
+			if err != nil {
+				t.Fatalf("FindRoot(%q): %v", noProject, err)
+			}
+			if got != noProject {
+				t.Errorf("FindRoot(%q) = %q, want %q (should skip %q)", noProject, got, noProject, parent)
+			}
+		}
+	})
+
+	t.Run("relative XDG_DATA_HOME is ignored", func(t *testing.T) {
+		base, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		repo := filepath.Join(base, "repo")
+		if err := os.MkdirAll(filepath.Join(repo, "openspec"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		src := filepath.Join(repo, "src")
+		if err := os.MkdirAll(src, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(repo)
+		t.Setenv("XDG_DATA_HOME", ".")
+
+		for _, start := range []string{".", src} {
+			got, err := FindRoot(start)
+			if err != nil {
+				t.Fatalf("FindRoot(%q): %v", start, err)
+			}
+			if got != repo {
+				t.Errorf("FindRoot(%q) = %q, want %q", start, got, repo)
+			}
+		}
+	})
+}
+
 func TestArchiveName(t *testing.T) {
 	for id, want := range map[string]string{
 		"2026-10-13-add-auth": "add-auth",
