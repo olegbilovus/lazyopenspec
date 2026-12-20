@@ -64,7 +64,7 @@ func TestWorktreeConflictViewAndNavigation(t *testing.T) {
 	for i, change := range []string{"expire-early", "expire-late"} {
 		id := m.viewID(itemOrigin{m.sessions[i].id, change, panelChanges})
 		row := ansi.Strip(m.renderRow(panelChanges, m.indexOf(panelChanges, id), 56, false, false))
-		if !strings.Contains(row, "1 conflict") || !strings.Contains(row, change) {
+		if !strings.Contains(row, "!1 ") || !strings.Contains(row, change) {
 			t.Fatalf("change row = %q", row)
 		}
 		narrow := ansi.Strip(m.renderRow(panelChanges, m.indexOf(panelChanges, id), 34, false, false))
@@ -74,7 +74,7 @@ func TestWorktreeConflictViewAndNavigation(t *testing.T) {
 	}
 	auth := m.viewID(itemOrigin{m.id, "auth", panelSpecs})
 	row := ansi.Strip(m.renderRow(panelSpecs, m.indexOf(panelSpecs, auth), 56, false, false))
-	if !strings.Contains(row, "1 conflict") || !strings.Contains(row, "Δ2") {
+	if !strings.Contains(row, "!1 Δ2") {
 		t.Fatalf("spec row = %q", row)
 	}
 	m = selectConflictChange(t, m, 0, "expire-early")
@@ -241,5 +241,130 @@ func TestConflictSourcesConsistentShortening(t *testing.T) {
 	}
 	if !strings.Contains(rendered, "conflict project-alpha-wt-conflict / wt-payments-refunds  modifies scenario") {
 		t.Fatalf("expected crisp single-line source for linked worktree, got:\n%s", rendered)
+	}
+}
+
+func TestConflictRowAlignmentAndClickTargets(t *testing.T) {
+	main, linked, _ := linkedConflictFixture(t)
+	m := uiConflictModel(t, fixtureConflictInputs(t, main, linked))
+
+	conflictedID := m.viewID(itemOrigin{m.sessions[0].id, "expire-early", panelChanges})
+	cleanID := m.viewID(itemOrigin{m.sessions[0].id, "shared", panelChanges})
+	confIdx := m.indexOf(panelChanges, conflictedID)
+	cleanIdx := m.indexOf(panelChanges, cleanID)
+	if confIdx < 0 || cleanIdx < 0 {
+		t.Fatalf("missing test changes: confIdx=%d cleanIdx=%d", confIdx, cleanIdx)
+	}
+
+	// PDST columns stay vertically aligned in display cells between conflicted and clean rows.
+	displayCol := func(s, sub string) int {
+		idx := strings.Index(s, sub)
+		if idx < 0 {
+			return -1
+		}
+		return ansi.StringWidth(s[:idx])
+	}
+	for _, w := range []int{56, 36, 34} {
+		confRow := ansi.Strip(m.renderRow(panelChanges, confIdx, w, false, false))
+		cleanRow := ansi.Strip(m.renderRow(panelChanges, cleanIdx, w, false, false))
+		confPDST := displayCol(confRow, "PDST")
+		cleanPDST := displayCol(cleanRow, "PDST")
+		if confPDST < 0 || confPDST != cleanPDST {
+			t.Fatalf("width %d: PDST misaligned: conflicted=%d (%q) vs clean=%d (%q)", w, confPDST, confRow, cleanPDST, cleanRow)
+		}
+		badgeCol := displayCol(confRow, "!1")
+		if badgeCol < 0 || badgeCol >= confPDST {
+			t.Fatalf("width %d: expected !1 left of PDST in %q", w, confRow)
+		}
+	}
+
+	// Clicking the relocated !1 badge opens Problems at both wide (120x40) and narrow (60x20) sizes.
+	for _, size := range [][2]int{{120, 40}, {60, 20}} {
+		cm := uiConflictModel(t, fixtureConflictInputs(t, main, linked))
+		cm = step(t, cm, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		cm = step(t, cm, key("1"))
+		// Ensure the conflicted row is scrolled into view (at 60x20, Changes shows 1 row).
+		cm.cursors[panelChanges] = confIdx
+		cm.clampAll()
+		content := cm.geometry().listContent(panelChanges)
+		rowY := content.y + confIdx - cm.offsets[panelChanges]
+		_, _, _, x0, x1 := cm.listRowRight(panelChanges, confIdx, content.w)
+		if x1 <= x0 {
+			t.Fatalf("%dx%d: missing conflict click span", size[0], size[1])
+		}
+		rendered := ansi.Strip(cm.renderRow(panelChanges, confIdx, content.w, false, false))
+		if got := cutWidth(rendered, x0, x1, cm.widthMethod); got != "!1" {
+			t.Fatalf("%dx%d: conflict span [%d,%d) covers %q in %q", size[0], size[1], x0, x1, got, rendered)
+		}
+
+		// Clicking right of the badge (on PDST) selects the row without opening Problems.
+		cm = step(t, cm, tea.MouseClickMsg{X: content.x + x1 + 2, Y: rowY, Button: tea.MouseLeft})
+		if cm.onProblemsTab() || cm.focus == panelMain {
+			t.Fatalf("%dx%d: clicking PDST unexpectedly opened Problems (focus=%v)", size[0], size[1], cm.focus)
+		}
+
+		// Clicking directly on !1 focuses panelMain and opens the Problems tab.
+		cm = step(t, cm, tea.MouseClickMsg{X: content.x + x0, Y: rowY, Button: tea.MouseLeft})
+		if !cm.onProblemsTab() || cm.focus != panelMain {
+			t.Fatalf("%dx%d: clicking !1 did not open Problems (focus=%v onProblems=%v)", size[0], size[1], cm.focus, cm.onProblemsTab())
+		}
+	}
+
+	// Clicking !1 on a Specs row also opens Problems.
+	sm := uiConflictModel(t, fixtureConflictInputs(t, main, linked))
+	sm = step(t, sm, tea.WindowSizeMsg{Width: 120, Height: 40})
+	sm = step(t, sm, key("2"))
+	authIdx := sm.indexOf(panelSpecs, sm.viewID(itemOrigin{sm.sessions[0].id, "auth", panelSpecs}))
+	content := sm.geometry().listContent(panelSpecs)
+	_, _, _, x0, x1 := sm.listRowRight(panelSpecs, authIdx, content.w)
+	if x1 <= x0 {
+		t.Fatal("missing spec conflict click span")
+	}
+	sm = step(t, sm, tea.MouseClickMsg{X: content.x + x0, Y: content.y + authIdx - sm.offsets[panelSpecs], Button: tea.MouseLeft})
+	if !sm.onProblemsTab() || sm.focus != panelMain {
+		t.Fatalf("clicking !1 on spec row did not open Problems (focus=%v onProblems=%v)", sm.focus, sm.onProblemsTab())
+	}
+}
+
+func TestConflictTabLabelsIncludeCapability(t *testing.T) {
+	main, linked, _ := linkedConflictFixture(t)
+	m := uiConflictModel(t, fixtureConflictInputs(t, main, linked))
+
+	// 1. Deleted spec source -> "Deleted <capability> [<source>]"
+	m = selectConflictChange(t, m, 1, "send-alert")
+	y := m.mainViewportRect().y + m.problemFirst[0] - m.vp.YOffset()
+	m = step(t, m, tea.MouseClickMsg{X: m.mainViewportRect().x + 2, Y: y, Button: tea.MouseLeft})
+	tab, ok := m.currentTab(m.target())
+	if !ok || !tab.deletion || !strings.HasPrefix(tab.label, "Deleted notifications [") {
+		t.Fatalf("deleted conflict tab label = %q (ok=%v), want prefix %q", tab.label, ok, "Deleted notifications [")
+	}
+
+	// 2. Ad-hoc change delta source -> "Δ <capability> [<source>]"
+	deltaSrc := spec.ConflictSource{
+		Root:       linked,
+		Capability: "user-auth",
+		Change:     "expire-late",
+		File:       filepath.Join(linked, "openspec", "changes", "expire-late", "specs", "auth", "spec.md"),
+	}
+	if got := conflictTabLabel(deltaSrc, "agent checkout"); got != "Δ user-auth [agent checkout]" {
+		t.Fatalf("delta tab label = %q, want %q", got, "Δ user-auth [agent checkout]")
+	}
+
+	// 3. Ad-hoc main spec source -> "<capability>/spec.md [<source>]"
+	specSrc := spec.ConflictSource{
+		Root:       main,
+		Capability: "user-auth",
+		File:       filepath.Join(main, "openspec", "specs", "user-auth", "spec.md"),
+	}
+	if got := conflictTabLabel(specSrc, "main primary"); got != "user-auth/spec.md [main primary]" {
+		t.Fatalf("main spec tab label = %q, want %q", got, "user-auth/spec.md [main primary]")
+	}
+
+	// Fallbacks when capability is empty.
+	if got := conflictTabLabel(spec.ConflictSource{Deleted: true}, "main repo"); got != "Deleted spec [main repo]" {
+		t.Fatalf("deleted fallback = %q", got)
+	}
+	if got := conflictTabLabel(spec.ConflictSource{}, "main repo"); got != "spec.md [main repo]" {
+		t.Fatalf("spec fallback = %q", got)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/olegbilovus/lazyopenspec/internal/gitx"
 	"github.com/olegbilovus/lazyopenspec/internal/spec"
 )
 
@@ -376,5 +377,49 @@ func TestSessionsOverlayFitsTerminal(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestSessionSwitcherLocalVsActiveCounts(t *testing.T) {
+	base := t.TempDir()
+	wtMain := filepath.Join(base, "alpha-main")
+	wtFeat := filepath.Join(base, "alpha-feat")
+	standalone := filepath.Join(base, "beta-standalone")
+
+	m := New(Options{Sessions: []SessionTarget{
+		{Root: wtMain, Display: wtMain},
+		{Root: wtFeat, Display: wtFeat},
+		{Root: standalone, Display: standalone},
+	}})
+	m = step(t, m, tea.WindowSizeMsg{Width: 140, Height: 40})
+	m = step(t, m, gitMsg{sessionID: m.sessions[0].id, worktrees: gitx.Worktrees{
+		Key: "repo-alpha",
+		Roots: []gitx.Worktree{
+			{Root: wtMain, Branch: "main"},
+			{Root: wtFeat, Branch: "feat"},
+		},
+	}})
+	m = step(t, m, loadedMsg{sessionID: m.sessions[0].id, snap: &spec.Snapshot{
+		Root: wtMain, Exists: true, Changes: []spec.Change{{ID: "c1"}, {ID: "c2"}},
+	}})
+	m = step(t, m, loadedMsg{sessionID: m.sessions[1].id, snap: &spec.Snapshot{
+		Root: wtFeat, Exists: true, Changes: []spec.Change{{ID: "c3"}},
+	}})
+	m = step(t, m, loadedMsg{sessionID: m.sessions[2].id, snap: &spec.Snapshot{
+		Root: standalone, Exists: true, Changes: []spec.Change{{ID: "s1"}, {ID: "s2"}, {ID: "s3"}},
+	}})
+
+	row0 := ansi.Strip(strings.Join(m.renderSessionRow(0, 100), "\n"))
+	row1 := ansi.Strip(strings.Join(m.renderSessionRow(1, 100), "\n"))
+	row2 := ansi.Strip(strings.Join(m.renderSessionRow(2, 100), "\n"))
+
+	if !strings.Contains(row0, "2 local") || strings.Contains(row0, "2 active") {
+		t.Errorf("linked worktree row 0 = %q, want %q", row0, "2 local")
+	}
+	if !strings.Contains(row1, "1 local") || strings.Contains(row1, "1 active") {
+		t.Errorf("linked worktree row 1 = %q, want %q", row1, "1 local")
+	}
+	if !strings.Contains(row2, "3 active") || strings.Contains(row2, "3 local") {
+		t.Errorf("standalone session row 2 = %q, want %q", row2, "3 active")
 	}
 }

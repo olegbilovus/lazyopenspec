@@ -39,7 +39,7 @@ The full detail header SHALL display item metadata above the viewport (for chang
 - **THEN** the main pane displays its metadata header and renders the active artifact as terminal markdown
 
 ### Requirement: Artifact and pending-delta file tabs
-The main pane SHALL present one tab per artifact, switchable via `[` and `]`, by left-clicking any visible file/delta tab or `‹`/`›` overflow arrow on the tab bar, by scrolling the mouse wheel over the tab bar, or by left-clicking present header chips (`✓ proposal`, `✓ design`, `✓ specs`, `✓ tasks`, or `✗ N` when problems exist) or `Δ pending` change IDs on main specs. When the selected change or spec has validation problems, the tab bar SHALL end with a `Problems` tab listing them; it SHALL be absent when there are none. Clicking any header tab target SHALL focus the main pane, switch to the live tab, and preserve `d` diff mode.
+The main pane SHALL present one tab per artifact, switchable via `[` and `]`, tab or `‹`/`›` clicks, tab-bar wheel scrolling, or header chip and `Δ pending` clicks. When validation problems or conflicts exist, the tab bar SHALL end with `✗ Problems N` (if any error or conflict exists) or `! Problems N` (warnings only), where `N` is the combined count; otherwise it SHALL be absent. Clicking any header tab target SHALL focus the main pane, switch to the tab, and preserve `d` diff mode.
 
 #### Scenario: Viewing pending deltas from a main spec
 - **WHEN** a user selects a main spec targeted by two active changes' delta specs and presses `]`
@@ -62,6 +62,14 @@ The main pane SHALL present one tab per artifact, switchable via `[` and `]`, by
 - **WHEN** a change has no validation problems and then an agent writes a delta requirement without a scenario
 - **THEN** after the next reload a `Problems` tab appears at the end of that change's tab bar
 - **AND** it disappears again once the problem is fixed
+
+#### Scenario: Unified Problems tab label for conflicts and validation problems
+- **WHEN** a change has 2 conflicts and no validation problems
+- **THEN** the tab bar ends with `✗ Problems 2`
+- **WHEN** a change has 1 validation warning and no errors or conflicts
+- **THEN** the tab bar ends with `! Problems 1`
+- **WHEN** a change has 3 validation problems and 2 conflicts
+- **THEN** the tab bar ends with `✗ Problems 5`
 
 ### Requirement: Per-view scroll memory
 The viewer SHALL preserve the vertical scroll offset independently per target item, file tab, and diff mode so live file edits and tab switches do not reset the user's reading position.
@@ -286,7 +294,7 @@ The viewer SHALL support multiple open directory sessions in memory, each mainta
 - **THEN** session B's unread count resets to 0 and its preserved tabs, scroll state, and Activity history are shown
 
 ### Requirement: Session switcher overlay and session management
-Pressing `x` (or clicking the header session badge when 2+ sessions are open) SHALL open a centered floating Session Switcher modal over the live UI with active (`*`) and unread (`●`) indicators, repo name, path, active change count, unread count, and last activity summary/time. Users SHALL switch via `j`/`k`/arrows + `enter`, `1`–`9`, or click, add a directory via `a`, close a session via `d` (keeping >=1 open), and close via `esc`, `x`, or outside click.
+Pressing `x` (or clicking the header session badge when 2+ sessions are open) SHALL open a centered floating Session Switcher over the live UI with active (`*`) and unread (`●`) indicators, repo name, path, change count (`N local` in multi-worktree groups, `N active` otherwise), unread count, and last activity. Users SHALL switch via `j`/`k`/arrows + `enter`, `1`–`9`, or click, add a directory via `a`, close a session via `d` (keeping >=1 open), and close via `esc`, `x`, or outside click.
 
 #### Scenario: Switching sessions via overlay keyboard or click
 - **WHEN** the user opens the Session Switcher with `x` and clicks or presses `enter` on another session
@@ -305,8 +313,13 @@ Pressing `x` (or clicking the header session badge when 2+ sessions are open) SH
 - **WHEN** the Session Switcher modal is open over the live UI and the user left-clicks outside its bounds
 - **THEN** the Session Switcher closes without changing the active session
 
+#### Scenario: Local change counts on linked worktree sessions
+- **WHEN** a repository has linked worktrees alongside a separate single-checkout repository and the user opens the Session Switcher with `x`
+- **THEN** each linked worktree row displays its per-worktree count as `N local`
+- **AND** the single-checkout repository row displays its count as `N active`
+
 ### Requirement: Built-in color themes and live-preview Theme Picker
-The viewer SHALL provide seven built-in color themes (`default`, `matte-industrial`, `catppuccin-mocha`, `tokyo-night`, `gruvbox`, `nord`, `dracula`) inheriting the terminal background across panels, selections, GitLab MR diffs, and markdown. Pressing `t` SHALL open a centered floating Theme Picker over the live UI with color swatches and `*` active marker, live-previewing on `j`/`k`/arrows/wheel, confirming via `enter`/`1`–`7`/click, and reverting on `esc`/`t` or outside click.
+The viewer SHALL provide seven built-in themes (`default`, `matte-industrial`, `catppuccin-mocha`, `tokyo-night`, `gruvbox`, `nord`, `dracula`) inheriting the terminal background across panels, selections, diffs, and markdown, with clear contrast between `<15s` and `<2m` freshness dots. Pressing `t` SHALL open a centered Theme Picker with swatches and `*` marker, live-previewing on `j`/`k`/arrows/wheel, confirming via `enter`/`1`–`7`/click, and reverting on `esc`/`t` or outside click.
 
 #### Scenario: Live preview and confirmation in the Theme Picker
 - **WHEN** the user presses `t`, moves to `matte-industrial` with `j`, and presses `enter` (or clicks it)
@@ -320,6 +333,10 @@ The viewer SHALL provide seven built-in color themes (`default`, `matte-industri
 #### Scenario: Quick-jumping to a theme by number
 - **WHEN** the Theme Picker is open and the user presses `2`
 - **THEN** the viewer applies the second theme (`matte-industrial`) and closes the overlay
+
+#### Scenario: Distinguishable freshness dot contrast in dark themes
+- **WHEN** the viewer renders in dark mode using any built-in theme (including `default`, `gruvbox`, and `dracula`)
+- **THEN** the `<15s` freshness dot color is noticeably brighter than the `<2m` dot color so recently edited items stand out clearly in lists and the Help legend
 
 ### Requirement: Validation problem indicators
 The viewer SHALL show a chip in the detail header of a change or main spec that has validation problems, `✗ N` when any is an error and `! N` when all are warnings, where N is the number of problems. Clicking it SHALL open the `Problems` tab. The top header SHALL show the total error count across active changes and main specs when it is above zero, and "ready to archive" SHALL count only changes whose tasks are all complete and that have no errors. The Help legend SHALL describe the chip.
@@ -376,12 +393,17 @@ At constrained widths, the header SHALL shorten the repository path to a reposit
 - **THEN** it retains `? help` and `enter` to open the selected problem's file when both fit, and omits whole lower-priority hints
 
 ### Requirement: Compact detail header
-When a stacked layout has limited height, the detail pane SHALL use fewer header rows to give more space to the document. It SHALL retain the item identity, artifact tabs, and applicable Problems and conflict actions.
+When a stacked layout has limited height, the detail pane SHALL use fewer header rows to give more space to the document. It SHALL retain the item identity, artifact tabs, and applicable Problems and conflict actions. When the Problems tab is open in compact layout for an item that has only conflicts (and no validation problems), the Problems body SHALL omit the redundant top `N conflicts` summary line because the compact detail header already displays it.
 
 #### Scenario: Opening Problems from a compact preview
 - **WHEN** a selected change has validation problems or conflicts in a 60×16 stacked layout
 - **THEN** the detail pane shows the change identity once, the artifact tab bar, and the applicable diagnostic controls alongside a visible document viewport
 - **AND** clicking a visible diagnostic control opens the Problems tab
+
+#### Scenario: Avoiding duplicate conflict summary in compact Problems view
+- **WHEN** a change has 1 conflict and no validation problems in a 60×16 stacked layout and the user opens its Problems tab
+- **THEN** the compact detail header shows `1 conflict`
+- **AND** the Problems body begins directly with the conflict entry rather than repeating a `1 conflict` summary row
 
 ### Requirement: Keyboard document selection
 
