@@ -61,7 +61,7 @@ The CLI SHALL print `lazyopenspec <version>` and exit with status code 0 when `-
 - **AND** exits immediately without launching the terminal UI
 
 ### Requirement: Upward OpenSpec root discovery
-The system SHALL resolve symlinks on the starting path and walk upward through parent directories until it finds a directory containing an `openspec/` subdirectory. If no ancestor contains `openspec/`, the system SHALL use the resolved starting path itself.
+The system SHALL resolve symlinks on the starting path and walk upward through parent directories until it finds a directory containing an `openspec/` subdirectory, skipping OS and XDG global app-data, config, and cache parent directories so global OpenSpec CLI state folders are not treated as repository roots. If no qualifying ancestor contains `openspec/`, the system SHALL use the resolved starting path itself.
 
 #### Scenario: Nested directory inside a repository
 - **WHEN** the user starts `lazyopenspec` from `repo/src/pkg/deep` where `repo/openspec/` exists
@@ -70,6 +70,10 @@ The system SHALL resolve symlinks on the starting path and walk upward through p
 #### Scenario: Path inside an active change directory
 - **WHEN** the user starts `lazyopenspec` from `repo/openspec/changes/add-feature`
 - **THEN** the system resolves `repo` as the repository root
+
+#### Scenario: Global app-data directory containing openspec state is skipped
+- **WHEN** the user starts `lazyopenspec` from a directory under an OS or XDG config/data/cache directory (such as `%LOCALAPPDATA%`, `~/.config`, or `~/.local/share`) that contains an `openspec/` CLI state folder and has no closer project `openspec/`
+- **THEN** the system skips that global app-data directory and uses the resolved starting path itself
 
 #### Scenario: Directory with no openspec ancestor
 - **WHEN** the user starts `lazyopenspec` in a directory whose ancestors contain no `openspec/` directory

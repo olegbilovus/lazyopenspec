@@ -1,6 +1,7 @@
 #!/usr/bin/env pwsh
-# Builds lazyopenspec, launches two simulated repos (web-app + api-service)
-# via Git Bash, records demo/demo.tape with VHS, and compresses docs/media/demo.gif.
+# Builds lazyopenspec, prepares demo repos (web-app + linked worktree
+# web-app-auth + api-service) via Git Bash, launches simulated agents,
+# records demo/demo.tape with VHS, and compresses docs/media/demo.gif.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
@@ -16,7 +17,7 @@ $env:Path = "$work;$machinePath;$userPath"
 
 $gitBash = "C:\Program Files\Git\bin\bash.exe"
 if (-not (Test-Path $gitBash)) {
-    throw "Git Bash not found at $gitBash (needed to run scripts/swarm-sim.sh)"
+    throw "Git Bash not found at $gitBash (needed to run scripts/demo-setup.sh and scripts/swarm-sim.sh)"
 }
 foreach ($tool in @("go", "vhs", "ttyd", "ffmpeg")) {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
@@ -32,43 +33,39 @@ New-Item -ItemType Directory -Force -Path $work | Out-Null
 Push-Location $repo
 $sim1 = $null
 $sim2 = $null
+$live = $null
 try {
     Write-Host "Building lazyopenspec into $work..."
     go build -trimpath -o (Join-Path $work "lazyopenspec.exe") .
     if ($LASTEXITCODE -ne 0) { throw "go build failed" }
 
+    $setupScript = ($repo -replace '\\', '/') + "/scripts/demo-setup.sh"
     $simScript = ($repo -replace '\\', '/') + "/scripts/swarm-sim.sh"
-    $webDir = ($work -replace '\\', '/') + "/web-app"
-    $apiDir = ($work -replace '\\', '/') + "/api-service"
+    $workPosix = ($work -replace '\\', '/')
+    $webDir = "$workPosix/web-app"
+    $apiDir = "$workPosix/api-service"
+
+    Write-Host "Preparing demo repos (web-app, linked worktree web-app-auth, api-service)..."
+    & $gitBash $setupScript $workPosix
+    if ($LASTEXITCODE -ne 0) { throw "demo-setup.sh failed" }
 
     Write-Host "Starting simulated agent swarms (web-app & api-service)..."
-    $env:MIN_DELAY_DS = "4"
-    $env:MAX_DELAY_DS = "14"
-    $env:AGENTS = "3"
-    $sim1 = Start-Process -FilePath $gitBash -ArgumentList "`"$simScript`" `"$webDir`"" -PassThru -WindowStyle Hidden
+    $env:SKIP_INIT = "1"
+    $env:NO_COMMIT = "1"
     $env:MIN_DELAY_DS = "10"
-    $env:MAX_DELAY_DS = "22"
+    $env:MAX_DELAY_DS = "20"
+    $env:AGENTS = "2"
+    $sim1 = Start-Process -FilePath $gitBash -ArgumentList "`"$simScript`" `"$webDir`"" -PassThru -WindowStyle Hidden
+
+    $env:NO_COMMIT = "0"
+    $env:MIN_DELAY_DS = "10"
+    $env:MAX_DELAY_DS = "20"
     $env:AGENTS = "1"
     $sim2 = Start-Process -FilePath $gitBash -ArgumentList "`"$simScript`" `"$apiDir`"" -PassThru -WindowStyle Hidden
-    Remove-Item Env:AGENTS, Env:MIN_DELAY_DS, Env:MAX_DELAY_DS -ErrorAction SilentlyContinue
+    Remove-Item Env:SKIP_INIT, Env:NO_COMMIT, Env:AGENTS, Env:MIN_DELAY_DS, Env:MAX_DELAY_DS -ErrorAction SilentlyContinue
 
-    # Wait for both simulated repos to initialize their openspec/ dir and baseline commit.
-    $ready = $false
-    $deadline = (Get-Date).AddSeconds(20)
-    while ((Get-Date) -lt $deadline) {
-        if ((Test-Path (Join-Path $work "web-app\openspec\changes")) -and
-            (Test-Path (Join-Path $work "web-app\.git\HEAD")) -and
-            (Test-Path (Join-Path $work "api-service\openspec\changes")) -and
-            (Test-Path (Join-Path $work "api-service\.git\HEAD"))) {
-            $ready = $true
-            break
-        }
-        Start-Sleep -Milliseconds 250
-    }
-    if (-not $ready) {
-        throw "Simulated repos failed to initialize under $work"
-    }
-    Start-Sleep -Seconds 2
+    Start-Sleep -Seconds 1
+    $live = Start-Process -FilePath $gitBash -ArgumentList "`"$setupScript`" --live-edits `"$workPosix`"" -PassThru -WindowStyle Hidden
 
     Write-Host "Recording demo/demo.tape with VHS..."
     vhs demo/demo.tape
@@ -82,7 +79,7 @@ try {
 }
 finally {
     Pop-Location
-    foreach ($p in @($sim1, $sim2)) {
+    foreach ($p in @($live, $sim1, $sim2)) {
         if ($null -ne $p -and -not $p.HasExited) {
             try { taskkill /PID $p.Id /T /F 2>$null | Out-Null } catch {}
         }

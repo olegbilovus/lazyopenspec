@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds lazyopenspec, launches two simulated repos (web-app + api-service),
-# records demo/demo.tape with VHS, and compresses docs/media/demo.gif.
+# Builds lazyopenspec, prepares demo repos (web-app + linked worktree
+# web-app-auth + api-service), launches simulated agents, records
+# demo/demo.tape with VHS, and compresses docs/media/demo.gif.
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,7 +14,9 @@ mkdir -p "$work"
 
 sim1=""
 sim2=""
+live=""
 cleanup() {
+	[ -n "$live" ] && kill "$live" 2>/dev/null || true
 	[ -n "$sim1" ] && kill "$sim1" 2>/dev/null || true
 	[ -n "$sim2" ] && kill "$sim2" 2>/dev/null || true
 	wait 2>/dev/null || true
@@ -26,17 +29,18 @@ echo "Building lazyopenspec into $work..."
 go build -trimpath -o "$work/lazyopenspec" .
 export PATH="$work:$PATH"
 
-echo "Starting simulated agent swarms (web-app & api-service)..."
-AGENTS=3 MIN_DELAY_DS=4 MAX_DELAY_DS=14 "$repo/scripts/swarm-sim.sh" "$work/web-app" >/dev/null 2>&1 &
-sim1=$!
-AGENTS=1 MIN_DELAY_DS=10 MAX_DELAY_DS=22 "$repo/scripts/swarm-sim.sh" "$work/api-service" >/dev/null 2>&1 &
-sim2=$!
+echo "Preparing demo repos (web-app, linked worktree web-app-auth, api-service)..."
+"$repo/scripts/demo-setup.sh" "$work"
 
-for _ in $(seq 1 40); do
-	[ -d "$work/web-app/.git" ] && [ -d "$work/api-service/.git" ] && break
-	sleep 0.25
-done
-sleep 2
+echo "Starting simulated agent swarms (web-app & api-service)..."
+SKIP_INIT=1 NO_COMMIT=1 AGENTS=2 MIN_DELAY_DS=10 MAX_DELAY_DS=20 "$repo/scripts/swarm-sim.sh" "$work/web-app" >/dev/null 2>&1 &
+sim1=$!
+SKIP_INIT=1 AGENTS=1 MIN_DELAY_DS=10 MAX_DELAY_DS=20 "$repo/scripts/swarm-sim.sh" "$work/api-service" >/dev/null 2>&1 &
+sim2=$!
+sleep 1
+
+"$repo/scripts/demo-setup.sh" --live-edits "$work" >/dev/null 2>&1 &
+live=$!
 
 echo "Recording demo/demo.tape with VHS..."
 vhs demo/demo.tape
