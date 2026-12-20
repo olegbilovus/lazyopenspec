@@ -14,12 +14,14 @@ max_delay_ds="${MAX_DELAY_DS:-30}"  # tenths of a second (default 3.0s)
 changes="$target/openspec/changes"
 topics="add-recurring-tasks:task-management add-api-tokens:user-auth add-audit-log:audit-log add-bulk-edit:task-management improve-search-ranking:search add-slack-alerts:notifications"
 
-rm -rf "$target"
-mkdir -p "$target"
-cp -Rp "$here/testdata/fixture/." "$target/"
-git -C "$target" init -q
-git -C "$target" add -A
-git -C "$target" -c user.name=sim -c user.email=sim@example.com commit -qm "baseline"
+if [ "${SKIP_INIT:-0}" != "1" ]; then
+	rm -rf "$target"
+	mkdir -p "$target"
+	cp -Rp "$here/testdata/fixture/." "$target/"
+	git -C "$target" init -q
+	git -C "$target" add -A
+	git -C "$target" -c user.name=sim -c user.email=sim@example.com commit -qm "baseline"
+fi
 
 echo "swarm-sim: $agents agents working in $target (ctrl+c to stop)"
 echo "watch with: go run $here $target --follow"
@@ -139,7 +141,7 @@ agent() {
 			6) add_requirement "$id" || true ;;
 			7) edit_design "$id" || true ;;
 			8) archive_done "$id" || check_task "$id" || true ;;
-			9) [ $((RANDOM % 3)) -eq 0 ] && git -C "$target" add -A && git -C "$target" -c user.name=sim -c user.email=sim@example.com commit -qm "agent-$id checkpoint" && say "$id" "committed checkpoint" || true ;;
+			9) [ "${NO_COMMIT:-0}" != "1" ] && [ $((RANDOM % 3)) -eq 0 ] && git -C "$target" add -A && git -C "$target" -c user.name=sim -c user.email=sim@example.com commit -qm "agent-$id checkpoint" && say "$id" "committed checkpoint" || true ;;
 		esac
 	done
 }

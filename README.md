@@ -8,14 +8,15 @@ A lazygit-style terminal viewer for [OpenSpec](https://github.com/Fission-AI/Ope
 [Bubble Tea v2](https://github.com/charmbracelet/bubbletea). Leave it open in a split while agents work and watch
 changes, task progress, spec deltas, and version diffs update live as files land on disk.
 
-![Following simulated agents across two repos: live task progress, GitLab MR-style diffs, Activity version history, multi-session switching, and color themes](docs/media/demo.gif)
+![Watching live agents across linked Git worktrees and multiple repos: Follow mode, cross-worktree conflict & validation Problems review, word-wrapped GitLab MR-style diffs, YAML config viewer, Activity v1..vN Step/Total diffs, responsive portrait layout cycling, color themes, and Session Switcher](docs/media/demo.gif)
 
 ## Highlights of this fork
 
-- **Multi-session directory switcher (`x`)** — track multiple repositories at once from the CLI or add/close directories on the fly, with background polling and unread change badges.
+- **Multi-session directory switcher (`x`) & linked Git worktrees** — track multiple repositories at once from the CLI or add/close directories on the fly with background polling and unread badges, and view linked Git worktrees together with source branches and cross-worktree conflict detection.
+- **Live validation problems & conflict review (`p`)** — surface in-process validation errors/warnings and cross-worktree requirement/scenario conflicts in headers, list rows, and a unified `Problems` tab without shelling out to the `openspec` CLI.
 - **Built-in color themes & live-preview picker (`t` / `--theme`)** — switch between 7 themes (`default`, `matte-industrial`, `catppuccin-mocha`, `tokyo-night`, `gruvbox`, `nord`, `dracula`) via `--theme`, `LAZYOPENSPEC_THEME`, or the live-preview `t` Theme Picker.
-- **Activity version history & GitLab MR-style diffs (`d` / `D`)** — inspect expandable `v1..vN` file snapshots in Activity, toggle Step vs Total (and semantic delta-spec) diffs, and view colorized side-by-side line numbers and inline word highlights.
-- **Document text selection & clickable header controls** — drag-select and auto-copy text directly inside the main pane (`y` to re-copy), and click file tabs, overflow arrows, status chips, or pending delta links.
+- **Activity version history & GitLab MR-style diffs (`d` / `D`)** — inspect expandable `v1..vN` file snapshots in Activity, toggle Step vs Total (and semantic delta-spec) diffs, and read word-wrapped diffs with dual line numbers, inline word highlights, and exact code-only copying.
+- **Keyboard & mouse selection (`V`) and clickable header controls** — drag-select or use keyboard selection (`V`) to copy text directly inside the main pane (`y` to copy), and click file tabs, `‹`/`›` overflow arrows, status chips, conflict badges, or pending delta links.
 - **Docker / Podman support & SLSA-attested releases** — run isolated with `--read-only --network none` against local repos or agent sandbox volumes, with SLSA-verified binaries and multi-arch GHCR images.
 
 For detailed notes on every feature, fix, and workflow addition, see [docs/fork-changes.md](docs/fork-changes.md).
@@ -101,9 +102,9 @@ podman build -t lazyopenspec:local .
 - **Specs (`[2]`)**: the opened checkout’s project config, when present, followed by main specs with requirement counts. `Δ2` means two active changes have deltas targeting that spec; open the spec and press `]` (or click a pending change name in the header) to read them side by side.
 - **Archive (`[3]`)**: archived changes, newest first.
 - **Activity (`[4]`)**: grouped file edits with in-memory version history (`v1..vN`), task progress (`tasks 4/10 → 5/10`), requirement count changes, and archives, newest first. Selecting or clicking a file expands its captured versions underneath; `enter` jumps to the item (including automatically re-linked archived changes).
-- **Problems**: a red or yellow `✗ N` chip in a change or spec header, plus a `Problems` tab, list validation problems in files that exist (same rules as `openspec validate`, plus what `openspec archive` would refuse). `j`/`k` select a row and `enter` or a click opens its file. Changes with errors are not counted as "ready to archive". Nothing is reported for work that is merely incomplete, such as a change with only a proposal.
-- **Conflicts** show up in the header and on affected Changes and Specs rows across linked worktrees. Open a conflict marker to see which requirement or scenario overlaps in the `Problems` tab. Select either source with `j`/`k` and `enter`, or click it, to open the artifact or the diff for a deleted spec. Different requirements can have pending deltas in the same spec without a conflict.
-- **Main pane (`[0]`)**: the selected file rendered as markdown, one tab per artifact. `d` toggles a GitLab MR-style diff (`git diff HEAD` on Specs, Changes, and Archive; or in-memory version diff on Activity, with `D` toggling Step vs Total/semantic delta diff).
+- **Problems**: a red `✗ N` (errors) or yellow `! N` (warnings only) chip in a change or spec header, `✗N` / `!N` markers on list rows, and a `Problems` tab (`✗ Problems N` or `! Problems N`, opened directly with `p`) list validation problems in files that exist (same rules as `openspec validate`, plus what `openspec archive` would refuse). `j`/`k` select a row and `enter` or a click opens its file. Changes with errors are not counted as "ready to archive". Nothing is reported for work that is merely incomplete, such as a change with only a proposal.
+- **Conflicts**: show up as `N conflicts` in headers and clickable `!N` badges on affected Changes and Specs rows across linked worktrees. Click a conflict marker (or press `p`) to see which requirement or scenario overlaps in the `Problems` tab. Select either source with `j`/`k` and `enter`, or click it, to open the artifact in its worktree or the diff for a deleted spec. Different requirements can have pending deltas in the same spec without a conflict.
+- **Main pane (`[0]`)**: the selected file rendered as markdown (or syntax-highlighted YAML for project config), one tab per artifact. `d` toggles a word-wrapped GitLab MR-style diff (`git diff HEAD` on Specs, Changes, and Archive; or in-memory version diff on Activity, with `D` toggling Step vs Total/semantic delta diff).
 
 A bright `●` marks files edited in the last 15 seconds and a dim `●` the last 2 minutes. `M` and `+` mark uncommitted and untracked files. When 2+ sessions are open, the header shows a clickable `[active/total]` (or `[active/total · +N new]`) badge.
 
@@ -125,7 +126,7 @@ Moves the selection to whatever changed most recently in the active session and 
 
 ### Vertical stack / portrait mode (`v` / `--portrait`)
 
-In Auto mode, the lists stack above the full-width preview at 84 columns or fewer and return to the side when the terminal widens. In short splits, a clickable section switcher and the active list share the screen with the live preview. Use `--portrait always` or `--portrait never` to start with a fixed layout, or press `v` to switch layouts manually.
+In Auto mode, the lists stack above the full-width preview at 84 columns or fewer and return to the side when the terminal widens. In short splits, a clickable section switcher and the active list share the screen with the live preview. Use `--portrait always` or `--portrait never` to start with a fixed layout, or press `v` to cycle between pinned portrait, pinned landscape, and `auto` (with a brief footer notice showing the active layout mode).
 
 ## Keys & Mouse
 
@@ -145,7 +146,7 @@ In Auto mode, the lists stack above the full-width preview at 84 columns or fewe
 | `f` | toggle follow mode |
 | `s` | sort Changes by name or most recently edited |
 | `z` | zoom the main pane |
-| `v` | toggle vertical stack (portrait) layout |
+| `v` | cycle layout (portrait / landscape / auto) |
 | `e` | open current file in `$VISUAL` / `$EDITOR` / `vi` (hidden when no editor is in `PATH`) |
 | `y` | re-copy selected document text |
 | `c` | clear the activity feed |
@@ -156,8 +157,8 @@ In Auto mode, the lists stack above the full-width preview at 84 columns or fewe
 For keyboard selection, press `V` in a Markdown or diff preview, move to the start, and press `space` to anchor. Move with the arrows and press `y` to copy. `esc` clears the selection; a second `esc` returns to the list. View changes and live edits also clear it.
 
 **Mouse:**
-- **Left-click** selects panels/rows, switches file/delta tabs or `‹`/`›` overflow arrows, jumps via header status chips (`✓ proposal`, `✓ specs`, `✗ N`, etc.) and `Δ pending:` links, toggles Activity `[diff: ...]`, or opens the Session Switcher via the header `[active/total]` badge.
-- **Left-click & drag** inside the main pane viewport highlights and auto-copies plain text (`esc` clears the selection).
+- **Left-click** selects panels/rows, switches file/delta tabs or jumps directly to hidden tabs via `‹`/`›` overflow arrows, jumps via header status chips (`✓ proposal`, `✓ specs`, `✗ N` / `! N`, `N conflicts`, etc.), list `!N` conflict badges, and `Δ pending:` links, toggles Activity `[diff: ...]`, or opens the Session Switcher via the header `[active/total]` badge.
+- **Left-click & drag** inside the main pane viewport highlights and auto-copies plain text (`esc` clears the selection). In diff views, both mouse drag and `V` keyboard selection copy only the code text (omitting line numbers, diff signs, and chrome rows, and rejoining soft-wrapped lines cleanly).
 - **Mouse wheel** scrolls the pane under the pointer, or cycles tabs when hovering the tab bar.
 
 ## How it works
