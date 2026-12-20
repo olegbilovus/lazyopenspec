@@ -192,3 +192,39 @@ func TestDarkThemeFreshnessContrast(t *testing.T) {
 		}
 	}
 }
+
+func TestThemePickerFooterHintsResponsive(t *testing.T) {
+	hintLine := func(modal string) string {
+		lines := strings.Split(ansi.Strip(modal), "\n")
+		if len(lines) < 2 {
+			t.Fatalf("unexpected short modal:\n%s", ansi.Strip(modal))
+		}
+		return lines[len(lines)-2]
+	}
+
+	// 60x16: priority hints fit whole with no ellipsis.
+	mNarrow := fixtureModel(t, 60, 16)
+	mNarrow = step(t, mNarrow, key("t"))
+	narrow := hintLine(mNarrow.renderThemesOverlay(mNarrow.themeModalRect()))
+	if strings.Contains(narrow, "…") {
+		t.Fatalf("60x16 theme picker footer truncated mid-token: %q", narrow)
+	}
+	for _, want := range []string{"enter apply", "1-7 pick", "j/k preview", "esc/t cancel"} {
+		if !strings.Contains(narrow, want) {
+			t.Errorf("60x16 theme picker footer %q missing %q", narrow, want)
+		}
+	}
+
+	// 140x40: full wide hints render intact.
+	mWide := fixtureModel(t, 140, 40)
+	mWide = step(t, mWide, key("t"))
+	wide := hintLine(mWide.renderThemesOverlay(mWide.themeModalRect()))
+	if strings.Contains(wide, "…") {
+		t.Fatalf("140x40 theme picker footer truncated: %q", wide)
+	}
+	for _, want := range []string{"j/k preview", "enter/click apply", "1-7 pick", "esc/t cancel"} {
+		if !strings.Contains(wide, want) {
+			t.Errorf("140x40 theme picker footer %q missing %q", wide, want)
+		}
+	}
+}

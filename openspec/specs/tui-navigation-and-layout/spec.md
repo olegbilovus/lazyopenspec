@@ -172,7 +172,7 @@ Both git diffs and Activity version diffs SHALL render in GitLab MR style inside
 - **AND** every wrapped row fits within the terminal width
 
 ### Requirement: Portrait vertical stack layout
-In portrait mode, navigation SHALL stack above the full-width main pane, using about one third of the body height. Under `--portrait auto`, portrait mode SHALL activate at 84 columns or fewer regardless of terminal height and the side-by-side layout SHALL return above 84 columns. The viewer SHALL honor `--portrait always` and `--portrait never` and retain the `v` manual toggle.
+In portrait mode, navigation SHALL stack above the full-width main pane, taking about one third of body height. Under `--portrait auto`, portrait mode SHALL activate at 84 columns or fewer and return side-by-side above 84 columns. The viewer SHALL honor `--portrait always` and `--portrait never`. Pressing `v` SHALL cycle pinned portrait, pinned landscape, and `auto` (flipping on the first press from `auto`) with a brief footer notice (`Layout: portrait`, `Layout: landscape`, or `Layout: auto`).
 
 #### Scenario: Auto portrait mode in a narrow tall terminal
 - **WHEN** portrait mode is `auto` and the terminal resizes to 80 columns by 50 rows
@@ -188,13 +188,26 @@ In portrait mode, navigation SHALL stack above the full-width main pane, using a
 - **WHEN** the terminal resizes across the Auto breakpoint with an explicit or manually pinned layout
 - **THEN** the layout follows the override until the user toggles it
 
+#### Scenario: Cycling layout modes with v and returning to auto
+- **WHEN** the viewer starts in `auto` on a 120×40 terminal and the user presses `v` three times
+- **THEN** the first press switches to pinned portrait and shows `Layout: portrait` in the footer
+- **AND** the second press switches to pinned landscape and shows `Layout: landscape` in the footer
+- **AND** the third press returns to `auto` and shows `Layout: auto` in the footer so subsequent resizes across 84 columns switch automatically again
+- **WHEN** the viewer starts in `auto` on a 70×30 terminal and the user presses `v` three times
+- **THEN** the presses cycle pinned landscape (`Layout: landscape`), pinned portrait (`Layout: portrait`), and `auto` (`Layout: auto`)
+
 ### Requirement: Panel squashing and main pane zoom
-When vertical space for the list panels is constrained, unfocused list panels SHALL squash to a single selected row or title while the active list expands. When stacked navigation cannot fit an active list row alongside the other panel titles, it SHALL use the compact section switcher and active list. Pressing `z` SHALL toggle zooming the main pane to occupy the full body area.
+At normal height when all four list panels fit their items, surplus sidebar rows SHALL be distributed proportionally by panel share rather than assigned to the focused panel, keeping panel heights stable across focus changes. When vertical space is constrained, unfocused lists SHALL squash to one row or title (or use the compact section switcher in short stacked layouts). Pressing `z` SHALL toggle zooming the main pane to fill the body.
 
 #### Scenario: Zooming the main pane
 - **WHEN** the user presses `z`
 - **THEN** the list panels hide and the main pane expands to the full body width and height
 - **AND** pressing `z` again restores the layout appropriate to the current terminal size and portrait setting
+
+#### Scenario: Proportional focus-stable sidebar heights in empty or small repositories
+- **WHEN** a repository has 0 or 1 active changes at a normal terminal height (such as 120×40)
+- **THEN** surplus vertical rows are distributed proportionally across Changes, Specs, Archive, and Activity instead of expanding the empty or single-item focused list to fill the sidebar
+- **AND** switching focus between Changes, Specs, Archive, Activity, and the main pane keeps sidebar panel heights unchanged
 
 ### Requirement: Manual reload, external editor, help overlay, and mouse controls
 The viewer SHALL support forcing reload via `r`, opening the active file in `$VISUAL`/`$EDITOR`/`vi` via `e` when in `PATH`, toggling the centered Session Switcher (`x` or header pill), Theme Picker (`t`), and scrollable Help modal (`?`), left-clicking panels/rows/tabs/chips, drag-selecting text, and wheel scrolling or tab cycling. The `?` Help modal SHALL scroll via `j`/`k`/arrows/`g`/`G`/`ctrl+d`/`ctrl+u`/wheel and close via `esc`, `?`, `q`, or outside click.
@@ -316,7 +329,7 @@ The viewer SHALL support multiple open directory sessions in memory, each mainta
 - **THEN** session B's unread count resets to 0 and its preserved tabs, scroll state, and Activity history are shown
 
 ### Requirement: Session switcher overlay and session management
-Pressing `x` (or clicking the header session badge when 2+ sessions are open) SHALL open a centered floating Session Switcher over the live UI with active (`*`) and unread (`●`) indicators, repo name, path, change count (`N local` in multi-worktree groups, `N active` otherwise), unread count, and last activity. Users SHALL switch via `j`/`k`/arrows + `enter`, `1`–`9`, or click, add a directory via `a`, close a session via `d` (keeping >=1 open), and close via `esc`, `x`, or outside click.
+Pressing `x` (or clicking the header session badge with 2+ sessions) SHALL open a centered Session Switcher showing active (`*`), unread (`●`), repo name, path, change count (`N local` in multi-worktree groups, `N active` otherwise), unread count, and last activity. Users SHALL switch via `j`/`k`/arrows + `enter`, `1`–`9`, or click, add via `a`, close via `d` (keeping >=1 open), and close via `esc`/`x`/outside click. Narrow widths SHALL fit whole footer hints in priority order.
 
 #### Scenario: Switching sessions via overlay keyboard or click
 - **WHEN** the user opens the Session Switcher with `x` and clicks or presses `enter` on another session
@@ -340,8 +353,12 @@ Pressing `x` (or clicking the header session badge when 2+ sessions are open) SH
 - **THEN** each linked worktree row displays its per-worktree count as `N local`
 - **AND** the single-checkout repository row displays its count as `N active`
 
+#### Scenario: Whole footer hints in narrow Session Switcher
+- **WHEN** the user opens the Session Switcher with `x` in a 60×16 terminal
+- **THEN** the modal footer shows whole hints without mid-token ellipsis truncation, retaining `enter switch`, `a add dir`, `d close` (when 2+ sessions are open), and `esc/x close`
+
 ### Requirement: Built-in color themes and live-preview Theme Picker
-The viewer SHALL provide seven built-in themes (`default`, `matte-industrial`, `catppuccin-mocha`, `tokyo-night`, `gruvbox`, `nord`, `dracula`) inheriting the terminal background across panels, selections, diffs, and markdown, with clear contrast between `<15s` and `<2m` freshness dots. Pressing `t` SHALL open a centered Theme Picker with swatches and `*` marker, live-previewing on `j`/`k`/arrows/wheel, confirming via `enter`/`1`–`7`/click, and reverting on `esc`/`t` or outside click.
+The viewer SHALL provide seven built-in themes (`default`, `matte-industrial`, `catppuccin-mocha`, `tokyo-night`, `gruvbox`, `nord`, `dracula`) inheriting the terminal background with clear contrast between `<15s` and `<2m` freshness dots. Pressing `t` SHALL open a centered Theme Picker with swatches and `*` marker, live-previewing on `j`/`k`/arrows/wheel, confirming via `enter`/`1`–`7`/click, reverting on `esc`/`t`/outside click, and fitting whole footer hints at narrow widths.
 
 #### Scenario: Live preview and confirmation in the Theme Picker
 - **WHEN** the user presses `t`, moves to `matte-industrial` with `j`, and presses `enter` (or clicks it)
@@ -359,6 +376,10 @@ The viewer SHALL provide seven built-in themes (`default`, `matte-industrial`, `
 #### Scenario: Distinguishable freshness dot contrast in dark themes
 - **WHEN** the viewer renders in dark mode using any built-in theme (including `default`, `gruvbox`, and `dracula`)
 - **THEN** the `<15s` freshness dot color is noticeably brighter than the `<2m` dot color so recently edited items stand out clearly in lists and the Help legend
+
+#### Scenario: Whole footer hints in narrow Theme Picker
+- **WHEN** the user opens the Theme Picker with `t` in a 60×16 terminal
+- **THEN** the modal footer fits whole hints without truncating `esc/t cancel` mid-token
 
 ### Requirement: Validation problem indicators
 The viewer SHALL show a chip in the detail header of a change or main spec that has validation problems, `✗ N` when any is an error and `! N` when all are warnings, where N is the number of problems. Clicking it SHALL open the `Problems` tab. The top header SHALL show the total error count across active changes and main specs when it is above zero, and "ready to archive" SHALL count only changes whose tasks are all complete and that have no errors. The Help legend SHALL describe the chip.

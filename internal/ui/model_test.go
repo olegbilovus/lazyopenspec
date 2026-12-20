@@ -102,7 +102,7 @@ func TestResizeKeepsCursorVisible(t *testing.T) {
 func TestAllocateFillsTotal(t *testing.T) {
 	share := [numLists]int{35, 25, 15, 25}
 	for _, total := range []int{4, 10, 37, 100} {
-		rows := allocate([numLists]int{50, 3, 2, 1}, share, total, panelChanges)
+		rows := allocate([numLists]int{50, 3, 2, 1}, share, total)
 		sum := 0
 		for _, r := range rows {
 			if r < 1 {
@@ -113,6 +113,176 @@ func TestAllocateFillsTotal(t *testing.T) {
 		if sum != total {
 			t.Errorf("total %d: allocated %d (%v)", total, sum, rows)
 		}
+	}
+}
+
+func TestAllocateProportionalAndFocusStable(t *testing.T) {
+	share := [numLists]int{35, 25, 15, 25}
+
+	cases := []struct {
+		name  string
+		want  [numLists]int
+		total int
+		exp   [numLists]int
+	}{
+		{
+			name:  "empty repo surplus distributed proportionally",
+			want:  [numLists]int{1, 1, 1, 1},
+			total: 37,
+			exp:   [numLists]int{13, 9, 6, 9},
+		},
+		{
+			name:  "one-change repo surplus distributed proportionally",
+			want:  [numLists]int{1, 2, 1, 5},
+			total: 37,
+			exp:   [numLists]int{11, 9, 5, 12},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := allocate(tc.want, share, tc.total)
+			if got != tc.exp {
+				t.Fatalf("allocate(%v, %v, %d) = %v, want %v", tc.want, share, tc.total, got, tc.exp)
+			}
+			sum := 0
+			for i, r := range got {
+				if r < 1 {
+					t.Errorf("panel %d got %d rows, want >= 1", i, r)
+				}
+				if r >= 30 {
+					t.Errorf("panel %d got %d rows, surplus should be balanced", i, r)
+				}
+				sum += r
+			}
+			if sum != tc.total {
+				t.Errorf("sum(rows) = %d, want %d", sum, tc.total)
+			}
+		})
+	}
+
+	// Empty/small repo at normal height (120x40): focus changes across 1, 2, 3, 4, 0
+	// keep all four sidebar panel heights completely stable.
+	m := New(Options{Root: t.TempDir(), Interval: time.Hour})
+	m = step(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
+	m = step(t, m, loadedMsg{snap: &spec.Snapshot{
+		Root:    m.root,
+		Exists:  true,
+		Changes: []spec.Change{{ID: "only-change", Name: "only-change"}},
+	}})
+	basePanels := m.geometry().panels
+	for _, k := range []string{"1", "2", "3", "4", "0", "1"} {
+		m = step(t, m, key(k))
+		if got := m.geometry().panels; got != basePanels {
+			t.Fatalf("focus key %q changed normal-height panels:\ngot:  %v\nwant: %v", k, got, basePanels)
+		}
+	}
+
+	// Below minNormal (120x20 -> bodyH = 18 < 22), squashed mode still expands the focused list.
+	m = step(t, m, tea.WindowSizeMsg{Width: 120, Height: 20})
+	m = step(t, m, key("1"))
+	p1 := m.geometry().panels
+	m = step(t, m, key("2"))
+	p2 := m.geometry().panels
+	if p1[panelChanges].h <= p1[panelSpecs].h || p2[panelSpecs].h <= p2[panelChanges].h {
+		t.Fatalf("squashed mode should expand focused list: focus1=%v focus2=%v", p1, p2)
+	}
+}
+
+func TestLayoutCycleAndFooterNotice(t *testing.T) {
+	// Wide terminal (120x40, PortraitAuto): portrait -> landscape -> auto.
+	m := fixtureModel(t, 120, 40)
+	if m.portraitMode != "" && m.portraitMode != PortraitAuto {
+		t.Fatalf("initial portraitMode = %q, want auto/empty", m.portraitMode)
+	}
+	if m.geometry().portrait {
+		t.Fatal("expected landscape initially at 120x40")
+	}
+
+	wideSteps := []struct {
+		mode     PortraitMode
+		portrait bool
+		notice   string
+	}{
+		{PortraitAlways, true, "Layout: portrait"},
+		{PortraitNever, false, "Layout: landscape"},
+		{PortraitAuto, false, "Layout: auto"},
+	}
+	var seqs []int
+	for i, want := range wideSteps {
+		next, cmd := m.Update(key("v"))
+		m = next.(Model)
+		if cmd == nil {
+			t.Fatalf("wide press %d: expected non-nil expire cmd", i+1)
+		}
+		if m.portraitMode != want.mode || m.geometry().portrait != want.portrait {
+			t.Fatalf("wide press %d: mode=%q portrait=%v, want mode=%q portrait=%v",
+				i+1, m.portraitMode, m.geometry().portrait, want.mode, want.portrait)
+		}
+		if m.copyNotice != want.notice {
+			t.Fatalf("wide press %d: notice = %q, want %q", i+1, m.copyNotice, want.notice)
+		}
+		if footer := ansi.Strip(m.renderFooter()); !strings.Contains(footer, want.notice) {
+			t.Fatalf("wide press %d: footer %q missing %q", i+1, footer, want.notice)
+		}
+		seqs = append(seqs, m.copySeq)
+	}
+	// Stale expire msg does not clear current notice; matching expire msg clears it.
+	m = step(t, m, copyExpireMsg{seq: seqs[0]})
+	if m.copyNotice != "Layout: auto" {
+		t.Fatalf("stale copyExpireMsg cleared notice: %q", m.copyNotice)
+	}
+	m = step(t, m, copyExpireMsg{seq: seqs[len(seqs)-1]})
+	if m.copyNotice != "" {
+		t.Fatalf("matching copyExpireMsg did not clear notice: %q", m.copyNotice)
+	}
+	if footer := ansi.Strip(m.renderFooter()); strings.Contains(footer, "Layout:") {
+		t.Fatalf("footer still shows expired layout notice: %q", footer)
+	}
+	// After 3rd press returned to auto, resizing narrow activates portrait automatically.
+	m = step(t, m, tea.WindowSizeMsg{Width: 80, Height: 40})
+	if !m.geometry().portrait {
+		t.Fatal("expected auto mode to switch to portrait after resizing to 80x40")
+	}
+
+	// Narrow terminal (70x30, PortraitAuto): landscape -> portrait -> auto.
+	mn := fixtureModel(t, 70, 30)
+	if !mn.geometry().portrait {
+		t.Fatal("expected portrait initially at 70x30")
+	}
+	narrowSteps := []struct {
+		mode     PortraitMode
+		portrait bool
+		notice   string
+	}{
+		{PortraitNever, false, "Layout: landscape"},
+		{PortraitAlways, true, "Layout: portrait"},
+		{PortraitAuto, true, "Layout: auto"},
+	}
+	for i, want := range narrowSteps {
+		next, cmd := mn.Update(key("v"))
+		mn = next.(Model)
+		if cmd == nil {
+			t.Fatalf("narrow press %d: expected non-nil expire cmd", i+1)
+		}
+		if mn.portraitMode != want.mode || mn.geometry().portrait != want.portrait {
+			t.Fatalf("narrow press %d: mode=%q portrait=%v, want mode=%q portrait=%v",
+				i+1, mn.portraitMode, mn.geometry().portrait, want.mode, want.portrait)
+		}
+		if footer := ansi.Strip(mn.renderFooter()); !strings.Contains(footer, want.notice) {
+			t.Fatalf("narrow press %d: footer %q missing %q", i+1, footer, want.notice)
+		}
+	}
+	// After 3rd press returned to auto, resizing wide returns to landscape automatically.
+	mn = step(t, mn, tea.WindowSizeMsg{Width: 120, Height: 40})
+	if mn.geometry().portrait {
+		t.Fatal("expected auto mode to return to landscape after resizing to 120x40")
+	}
+
+	// Help overlay reflects the updated v layout cycle description.
+	m = step(t, fixtureModel(t, 120, 40), key("?"))
+	help := ansi.Strip(m.renderHelpOverlay(rect{x: 0, y: 0, w: 120, h: 40}))
+	if !strings.Contains(help, "cycle layout (portrait / landscape / auto)") {
+		t.Fatalf("help overlay missing updated v layout cycle wording:\n%s", help)
 	}
 }
 

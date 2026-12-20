@@ -146,7 +146,7 @@ func (m Model) sideHeights(total int) [numLists]int {
 			max(m.count(panelActivity), 1),
 		}
 		share := [numLists]int{35, 25, 15, 25}
-		for i, rows := range allocate(want, share, total-2*numLists, m.focus) {
+		for i, rows := range allocate(want, share, total-2*numLists) {
 			heights[i] = rows + 2
 		}
 		return heights
@@ -169,10 +169,11 @@ func (m Model) sideHeights(total int) [numLists]int {
 	return heights
 }
 
-// allocate splits total rows between panels: each gets its percentage share,
-// unused share flows to panels that want more, and any slack goes to the
-// focused panel.
-func allocate(want, share [numLists]int, total int, focus panelID) [numLists]int {
+// allocate splits total rows between panels: each gets its percentage share
+// capped by what it needs, unused share flows to panels that want more, and
+// any remaining surplus is distributed proportionally by share using
+// deterministic largest-remainder integer apportionment.
+func allocate(want, share [numLists]int, total int) [numLists]int {
 	var rows [numLists]int
 	left := total
 	for i := range rows {
@@ -192,10 +193,33 @@ func allocate(want, share [numLists]int, total int, focus panelID) [numLists]int
 		rows[best]++
 		left--
 	}
-	if left > 0 && int(focus) < numLists {
-		rows[focus] += left
-	} else if left > 0 {
-		rows[panelActivity] += left
+	if left > 0 {
+		sumShare := 0
+		for _, s := range share {
+			sumShare += s
+		}
+		if sumShare > 0 {
+			surplus := left
+			var rem [numLists]int
+			for i := range rows {
+				num := surplus * share[i]
+				add := num / sumShare
+				rows[i] += add
+				left -= add
+				rem[i] = num % sumShare
+			}
+			for left > 0 {
+				best := 0
+				for i := 1; i < numLists; i++ {
+					if rem[i] > rem[best] {
+						best = i
+					}
+				}
+				rows[best]++
+				rem[best] = -1
+				left--
+			}
+		}
 	}
 	return rows
 }

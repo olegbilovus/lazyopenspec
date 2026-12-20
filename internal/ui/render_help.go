@@ -55,7 +55,7 @@ func (m Model) helpLines() []string {
 		{"f", "follow mode: jump to whatever the agents touch next"},
 		{"s", "sort changes by name / most recently edited"},
 		{"z", "zoom main pane"},
-		{"v", "toggle vertical stack (portrait) layout"},
+		{"v", "cycle layout (portrait / landscape / auto)"},
 		{"t", "open color theme picker (live preview)"},
 		{"x", "open session switcher with full directory paths"},
 		{"c", "clear activity log"},

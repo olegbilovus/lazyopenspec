@@ -463,23 +463,42 @@ func (m Model) renderSessionsOverlay(r rect) string {
 		if m.sessionInputErr != "" {
 			rows = append(rows, "  "+th.remSt.Render(m.sessionInputErr))
 		} else {
-			rows = append(rows, "  "+th.subtle.Render("enter add & switch   esc cancel"))
+			addHint := th.subtle.Render("enter add & switch")
+			cancelHint := th.subtle.Render("esc cancel")
+			rows = append(rows, fitModalHints(
+				[]string{addHint, cancelHint},
+				[]string{addHint},
+				cancelHint,
+				w,
+			))
 		}
 	} else {
 		rows = append(rows, "")
 		hint := func(k, d string) string { return th.key.Render(k) + " " + th.keyDesc.Render(d) }
-		hints := []string{
+		anchor := hint("esc/x", "close")
+		full := []string{
 			hint("j/k", "move"),
 			hint("PgUp/PgDn", "scroll"),
 			hint("enter/click", "switch"),
 			hint("1-9", "jump"),
 			hint("a", "add dir"),
 		}
-		if len(m.sessions) > 1 {
-			hints = append(hints, hint("d", "close"))
+		priority := []string{
+			hint("enter", "switch"),
+			hint("a", "add dir"),
 		}
-		hints = append(hints, hint("esc/x", "close"))
-		rows = append(rows, "  "+strings.Join(hints, "  "))
+		if len(m.sessions) > 1 {
+			closeHint := hint("d", "close")
+			full = append(full, closeHint)
+			priority = append(priority, closeHint)
+		}
+		full = append(full, anchor)
+		priority = append(priority,
+			hint("j/k", "move"),
+			hint("1-9", "jump"),
+			hint("PgUp/PgDn", "scroll"),
+		)
+		rows = append(rows, fitModalHints(full, priority, anchor, w))
 	}
 
 	if len(rows) > h {
