@@ -200,10 +200,6 @@ func allocate(want, share [numLists]int, total int, focus panelID) [numLists]int
 
 // box draws a rounded border around body with a title embedded in the top
 // edge and an optional footer in the bottom edge, lazygit-style.
-func box(t theme, title, footer, body string, w, h int, focused bool) string {
-	return boxWithMethod(t, title, footer, body, w, h, focused, ansi.WcWidth)
-}
-
 func (m Model) box(title, footer, body string, w, h int, focused bool) string {
 	return boxWithMethod(m.theme, title, footer, body, w, h, focused, m.widthMethod)
 }
@@ -249,11 +245,6 @@ func boxWithMethod(t theme, title, footer, body string, w, h int, focused bool, 
 	bottom := edge(b.BottomLeft, b.BottomRight, footer)
 	sb.WriteString(bottom)
 	return sb.String()
-}
-
-// fit truncates or right-pads s to exactly w cells.
-func fit(s string, w int) string {
-	return fitWidth(s, w, ansi.WcWidth)
 }
 
 func (m Model) mainViewportRect() rect {

@@ -205,12 +205,8 @@ func pairWordDiffs(lines []diffx.Line) [][]diffx.Span {
 	return res
 }
 
-// wrapSpans wraps styled text spans into display rows of at most width cells,
-// expanding tabs to 4 spaces so terminal widths match cell math.
-func wrapSpans(spans []diffx.Span, width int) [][]diffx.Span {
-	return wrapSpansWithMethod(spans, width, ansi.WcWidth)
-}
-
+// wrapSpansWithMethod wraps styled text spans into display rows of at most
+// width cells, expanding tabs to 4 spaces so terminal widths match cell math.
 func wrapSpansWithMethod(spans []diffx.Span, width int, wm ansi.Method) [][]diffx.Span {
 	if width <= 0 {
 		return nil
