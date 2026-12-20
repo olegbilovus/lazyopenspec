@@ -135,3 +135,35 @@ func TestThemePickerFitsTerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestThemePickerFullDescriptionsOnWideTerminals(t *testing.T) {
+	for _, size := range [][2]int{{120, 40}, {175, 45}} {
+		for _, activeTheme := range []string{DefaultTheme, "matte-industrial", "dracula"} {
+			m := fixtureModel(t, size[0], size[1])
+			m.applyTheme(activeTheme)
+			m = step(t, m, key("t"))
+			modal := ansi.Strip(m.renderThemesOverlay(m.themeModalRect()))
+			if strings.Contains(modal, "…") {
+				t.Fatalf("%dx%d (active=%s) truncated theme picker text:\n%s", size[0], size[1], activeTheme, modal)
+			}
+			for _, spec := range builtinThemes {
+				if !strings.Contains(modal, spec.desc) {
+					t.Errorf("%dx%d (active=%s) missing full description %q:\n%s", size[0], size[1], activeTheme, spec.desc, modal)
+				}
+			}
+		}
+	}
+
+	// Narrow terminal shrinks gracefully without overflowing terminal width.
+	m := fixtureModel(t, 60, 20)
+	m = step(t, m, key("t"))
+	r := m.themeModalRect()
+	if r.w > 56 {
+		t.Fatalf("60-col theme modal width = %d > 56", r.w)
+	}
+	for i, line := range strings.Split(m.View().Content, "\n") {
+		if w := cellWidth(line, m.widthMethod); w > 60 {
+			t.Errorf("60-col line %d width = %d > 60", i, w)
+		}
+	}
+}

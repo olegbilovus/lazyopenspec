@@ -179,7 +179,7 @@ func (m Model) specHeaderRow3(s spec.Spec, w int) (string, []headerHit) {
 func (m Model) specHeader(s spec.Spec, w int) []string {
 	th := m.theme
 	if s.ID == spec.ConfigID {
-		return []string{spread(" "+th.bold.Render(s.Title), th.muted.Render("edited "+m.ageLabel(s.ModTime))+" ", w), "", ""}
+		return []string{spread(" "+th.bold.Render(s.Title), th.muted.Render("edited "+m.ageLabel(s.ModTime))+" ", w)}
 	}
 	title := s.Title
 	if title == "" {

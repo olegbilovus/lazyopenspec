@@ -128,9 +128,9 @@ func (m Model) colorDiff(diff, headerPath, sourceBadge string, width int) (strin
 
 func (m Model) relPath(path string) string {
 	if rel, err := filepath.Rel(m.fileSession(path).root, path); err == nil {
-		return rel
+		return filepath.ToSlash(rel)
 	}
-	return path
+	return filepath.ToSlash(path)
 }
 
 // renderMain draws the main pane: item header, tab bar, and viewport.

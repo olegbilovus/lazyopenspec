@@ -9,7 +9,7 @@ func (m Model) render() string {
 		return ""
 	}
 	g := m.geometry()
-	main := m.renderMain(g.main, g.detail())
+	main := m.renderMain(g.main, m.detailLayoutFor(g))
 	var body string
 	if m.zoom {
 		body = main
