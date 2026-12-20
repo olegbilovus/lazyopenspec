@@ -129,7 +129,10 @@ func (m *Model) cycleTab(delta int) {
 	m.tabs[t.key()] = tabs[i].key
 }
 
-const mainChromeRows = 5 // 3 header rows, tab bar, rule
+const (
+	mainChromeRows   = 5 // 3 header rows, tab bar, rule
+	configChromeRows = 3 // 1 header row, tab bar, rule
+)
 
 func (m Model) mainInner() (w, h int) {
 	g := m.geometry()

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -172,5 +173,74 @@ func TestConfigBlockYAMLRenderFrame(t *testing.T) {
 		if !strings.HasSuffix(lines[i], "│") {
 			t.Errorf("frame row %d missing aligned right border: %q", i, lines[i])
 		}
+	}
+}
+
+func TestConfigDetailHeaderCompactChromeAndMouseCoordinates(t *testing.T) {
+	m := noOpCopyModel(t, 120, 40)
+	next := cloneSnapshot(m.snap)
+	c := *next.Config
+	c.Content = "schema: spec-driven\ncontext: example\n"
+	c.ModTime = c.ModTime.Add(time.Second)
+	next.Config = &c
+	m = step(t, m, loadedMsg{snap: next})
+	m = step(t, m, key("2"))
+
+	g := m.geometry()
+	d := m.detailLayout()
+	if d.compact || d.metadataRow != -1 || d.tabRow != g.main.y+2 || d.viewport.y != g.main.y+4 {
+		t.Fatalf("unexpected non-compact config detail layout: %+v (main=%+v)", d, g.main)
+	}
+	if wantH := g.main.h - 2 - configChromeRows; d.viewport.h != wantH {
+		t.Fatalf("config viewport height = %d, want %d", d.viewport.h, wantH)
+	}
+
+	frameLines := strings.Split(ansi.Strip(m.View().Content), "\n")
+	mainSlice := func(y int) string {
+		return ansi.Cut(frameLines[y], g.main.x+1, g.main.x+g.main.w-1)
+	}
+	if row0 := mainSlice(g.main.y + 1); !strings.Contains(row0, "config.yaml") || !strings.Contains(row0, "edited") {
+		t.Fatalf("config header row 0 = %q, want title and edited time", row0)
+	}
+	if row1 := mainSlice(d.tabRow); !strings.Contains(row1, "config.yaml") {
+		t.Fatalf("config tab row (%d) = %q, want config.yaml tab immediately below header", d.tabRow, row1)
+	}
+	if row2 := mainSlice(g.main.y + 3); !strings.Contains(row2, "───") {
+		t.Fatalf("config divider row = %q, want divider rule", row2)
+	}
+	if row3 := mainSlice(d.viewport.y); !strings.Contains(row3, "schema:") {
+		t.Fatalf("config viewport first row (%d) = %q, want YAML first line", d.viewport.y, row3)
+	}
+
+	// Clicking the config.yaml tab focuses panelMain and hits the exact tab row.
+	m = step(t, m, tea.MouseClickMsg{X: d.viewport.x + 2, Y: d.tabRow, Button: tea.MouseLeft})
+	if m.focus != panelMain {
+		t.Fatalf("clicking config.yaml tab did not focus panelMain, got %v", m.focus)
+	}
+	if tb, ok := m.currentTab(m.target()); !ok || tb.key != "config.yaml" {
+		t.Fatalf("unexpected tab after click: %+v ok=%v", tb, ok)
+	}
+
+	// Mouse drag selection on row 0 of YAML viewport selects exact text without any 2-row offset.
+	var copied string
+	m.copyClipboard = func(s string) tea.Cmd { copied = s; return nil }
+	m, _ = dragInViewport(t, m, 0, 0, 5, 0)
+	if copied != "schema" {
+		t.Fatalf("drag selection on config YAML row 0 copied %q, want %q", copied, "schema")
+	}
+
+	// Compact portrait mode (60x16) on config.yaml has no wasted blank metadata row.
+	m = step(t, m, tea.WindowSizeMsg{Width: 60, Height: 16})
+	gd := m.geometry()
+	cd := m.detailLayout()
+	if !cd.compact || cd.metadataRow != -1 || cd.tabRow != gd.main.y+1 || cd.viewport.y != gd.main.y+2 {
+		t.Fatalf("unexpected compact config detail layout: %+v (main=%+v)", cd, gd.main)
+	}
+	compactLines := strings.Split(ansi.Strip(m.View().Content), "\n")
+	if !strings.Contains(compactLines[cd.tabRow], "config.yaml") {
+		t.Fatalf("compact config tab row = %q, want config.yaml", compactLines[cd.tabRow])
+	}
+	if !strings.Contains(compactLines[cd.viewport.y], "schema:") {
+		t.Fatalf("compact config viewport row 0 = %q, want YAML content", compactLines[cd.viewport.y])
 	}
 }

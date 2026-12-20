@@ -1,12 +1,16 @@
 package ui
 
 import (
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/olegbilovus/lazyopenspec/internal/diffx"
+	"github.com/olegbilovus/lazyopenspec/internal/gitx"
 )
 
 func TestRenderGitLabDiff(t *testing.T) {
@@ -130,4 +134,39 @@ func TestRenderGitLabDiffRowMeta(t *testing.T) {
 			t.Errorf("got %q, %v", out, rows)
 		}
 	})
+}
+
+func TestRelPathAndGitDiffUseForwardSlashes(t *testing.T) {
+	root := t.TempDir()
+	m := New(Options{Root: root})
+	m.git = gitx.Status{IsRepo: true}
+
+	cfgPath := filepath.Join(root, "openspec", "config.yaml")
+	designPath := filepath.Join(root, "openspec", "changes", "alpha-complete-ready", "design.md")
+	if got := m.relPath(cfgPath); got != "openspec/config.yaml" {
+		t.Fatalf("relPath(config) = %q, want %q", got, "openspec/config.yaml")
+	}
+	if got := m.relPath(designPath); got != "openspec/changes/alpha-complete-ready/design.md" {
+		t.Fatalf("relPath(design) = %q, want %q", got, "openspec/changes/alpha-complete-ready/design.md")
+	}
+
+	cleanMsg, _, _, _ := m.diffContent(tab{path: cfgPath}, "", 100)
+	if plain := ansi.Strip(cleanMsg); !strings.Contains(plain, "openspec/config.yaml") || strings.Contains(plain, `\`) {
+		t.Fatalf("clean diff message used non-slash path: %q", plain)
+	}
+
+	mod := time.Now()
+	const dirty = " M"
+	key := fmt.Sprintf("%s|%d|%s", designPath, mod.UnixNano(), dirty)
+	m.diffs[designPath] = diffMsg{
+		sessionID: m.id,
+		path:      designPath,
+		key:       key,
+		text:      diffx.Unified("a", "b", "old\n", "new\n", 3),
+	}
+	diffOut, _, _, _ := m.diffContent(tab{path: designPath, mod: mod}, dirty, 100)
+	headerLine := strings.Split(ansi.Strip(diffOut), "\n")[0]
+	if !strings.Contains(headerLine, "openspec/changes/alpha-complete-ready/design.md") || strings.Contains(headerLine, `\`) {
+		t.Fatalf("git diff header used non-slash path: %q", headerLine)
+	}
 }

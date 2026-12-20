@@ -30,7 +30,7 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
 		return
 	}
 	g := m.geometry()
-	if !m.sel.dragging && g.main.contains(mouse.X, mouse.Y) && mouse.Y == g.detail().tabRow {
+	if !m.sel.dragging && g.main.contains(mouse.X, mouse.Y) && mouse.Y == m.detailLayoutFor(g).tabRow {
 		m.fromActivity = false
 		m.activeActivity = activityRowID{}
 		m.cycleTab(delta)
@@ -90,7 +90,7 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 	}
 	g := m.geometry()
 	if g.main.contains(mouse.X, mouse.Y) {
-		detail := g.detail()
+		detail := m.detailLayoutFor(g)
 		m.clearSelection()
 		m.setFocus(panelMain)
 		if mouse.Y == detail.metadataRow || mouse.Y == detail.tabRow {

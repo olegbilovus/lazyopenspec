@@ -5,6 +5,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/olegbilovus/lazyopenspec/internal/spec"
 )
 
 type rect struct{ x, y, w, h int }
@@ -247,8 +249,21 @@ func boxWithMethod(t theme, title, footer, body string, w, h int, focused bool, 
 	return sb.String()
 }
 
+func (m Model) isConfigTarget() bool {
+	t := m.target()
+	return t.ok && t.panel == panelSpecs && t.spec.ID == spec.ConfigID
+}
+
+func (m Model) detailLayoutFor(g geometry) detailLayout {
+	return g.detailFor(m.isConfigTarget())
+}
+
+func (m Model) detailLayout() detailLayout {
+	return m.detailLayoutFor(m.geometry())
+}
+
 func (m Model) mainViewportRect() rect {
-	return m.geometry().detail().viewport
+	return m.detailLayout().viewport
 }
 
 type detailLayout struct {
@@ -259,20 +274,39 @@ type detailLayout struct {
 }
 
 func (g geometry) detail() detailLayout {
+	return g.detailFor(false)
+}
+
+func (g geometry) detailFor(isConfig bool) detailLayout {
 	const minDocumentRows = 8
 	r := g.main
 	innerH := max(r.h-2, 0)
 	d := detailLayout{metadataRow: -1, tabRow: -1}
-	header := min(mainChromeRows, innerH)
+	chromeRows := mainChromeRows
+	if isConfig {
+		chromeRows = configChromeRows
+	}
+	header := min(chromeRows, innerH)
 	top := r.y + 1
-	d.compact = g.portrait && innerH < mainChromeRows+minDocumentRows
+	d.compact = g.portrait && innerH < chromeRows+minDocumentRows
 	if d.compact {
-		header = clamp(innerH-1, 0, 2)
-		if header == 2 {
-			d.metadataRow = top
+		if isConfig {
+			header = clamp(innerH-1, 0, 1)
+			if header > 0 {
+				d.tabRow = top
+			}
+		} else {
+			header = clamp(innerH-1, 0, 2)
+			if header == 2 {
+				d.metadataRow = top
+			}
+			if header > 0 {
+				d.tabRow = top + header - 1
+			}
 		}
-		if header > 0 {
-			d.tabRow = top + header - 1
+	} else if isConfig {
+		if header >= 2 {
+			d.tabRow = top + 1
 		}
 	} else {
 		if header >= 3 {

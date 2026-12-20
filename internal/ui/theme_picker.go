@@ -27,11 +27,27 @@ func (m *Model) closeThemesOverlay(revert bool) {
 	m.prevTheme = ""
 }
 
+func themeModalPreferredWidth() int {
+	const (
+		prefixW = 6  // cursor(1) + marker(2) + num(3)
+		rightW  = 19 // "active  "(8) + 5*"■ "(10) + " "(1)
+		gapW    = 2  // breathing room before right column
+		borderW = 2
+	)
+	inner := 66
+	for _, spec := range builtinThemes {
+		rowW := prefixW + lipgloss.Width(spec.name) + 2 + lipgloss.Width(spec.desc) + gapW + rightW
+		inner = max(inner, rowW)
+	}
+	return inner + borderW
+}
+
 func (m Model) themeModalRect() rect {
 	g := m.geometry()
-	mw := min(68, g.body.w)
+	pref := themeModalPreferredWidth()
+	mw := min(pref, g.body.w)
 	if g.body.w > 8 {
-		mw = min(68, g.body.w-4)
+		mw = min(pref, g.body.w-4)
 	}
 	mh := min(len(builtinThemes)+5, g.body.h)
 	mx := g.body.x + max((g.body.w-mw)/2, 0)
