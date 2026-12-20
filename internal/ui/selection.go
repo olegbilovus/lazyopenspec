@@ -89,6 +89,9 @@ func applySelectionWithMethod(lines []string, rows []rowMeta, sel selection, st 
 		lw := cellWidth(line, wm)
 		c0, c1 := sel.lineRange(i, lw)
 		c0 = max(c0, rm.start)
+		if rm.end > 0 {
+			c1 = min(c1, rm.end)
+		}
 		if c1 <= c0 {
 			continue
 		}
@@ -121,6 +124,7 @@ func extractSelectionWithMethod(lines []string, rows []rowMeta, sel selection, w
 	hi := clamp(end.line, 0, len(lines)-1)
 	parts := make([]string, 0, hi-lo+1)
 	prev := -1 // index of the last row whose text went into parts
+	prevReachedEnd := false
 	for i := lo; i <= hi; i++ {
 		rm := rowAt(rows, i)
 		if rm.chrome {
@@ -134,16 +138,24 @@ func extractSelectionWithMethod(lines []string, rows []rowMeta, sel selection, w
 			// Only gutter or sign cells of a diff row were covered.
 			continue
 		}
+		endCol := c1
+		if rm.end > 0 {
+			endCol = min(endCol, rm.end)
+		}
 		piece := ""
-		if c1 > c0 {
-			piece = cutWidth(plain, c0, c1, wm)
+		if endCol > c0 {
+			piece = cutWidth(plain, c0, endCol, wm)
 		}
 		if rm.cont && prev == i-1 && len(parts) > 0 {
+			if rm.wrapSep != "" && prevReachedEnd && c0 <= rm.start {
+				parts[len(parts)-1] += rm.wrapSep
+			}
 			parts[len(parts)-1] += piece
 		} else {
 			parts = append(parts, piece)
 		}
 		prev = i
+		prevReachedEnd = rm.end == 0 || (c0 < rm.end && c1 >= rm.end)
 	}
 	for i := range parts {
 		parts[i] = strings.TrimRight(parts[i], " ")

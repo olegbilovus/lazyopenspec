@@ -170,3 +170,187 @@ func TestRelPathAndGitDiffUseForwardSlashes(t *testing.T) {
 		t.Fatalf("git diff header used non-slash path: %q", headerLine)
 	}
 }
+
+func rowText(row wrappedDiffRow) string {
+	var sb strings.Builder
+	for _, sp := range row.spans {
+		sb.WriteString(sp.Text)
+	}
+	return sb.String()
+}
+
+func TestWrapSpansWordBoundaries(t *testing.T) {
+	t.Run("prose wraps flush-left at whitespace boundaries", func(t *testing.T) {
+		rows := wrapSpansWithMethod([]diffx.Span{{Text: "alpha beta gamma delta"}}, 12, ansi.WcWidth)
+		wantText := []string{"alpha beta", "gamma delta"}
+		wantSep := []string{"", " "}
+		if len(rows) != len(wantText) {
+			t.Fatalf("got %d rows (%+v), want %d", len(rows), rows, len(wantText))
+		}
+		for i := range wantText {
+			if got := rowText(rows[i]); got != wantText[i] {
+				t.Errorf("row %d text = %q, want %q", i, got, wantText[i])
+			}
+			if rows[i].wrapSep != wantSep[i] {
+				t.Errorf("row %d wrapSep = %q, want %q", i, rows[i].wrapSep, wantSep[i])
+			}
+		}
+	})
+
+	t.Run("cross-span changed token stays atomic and keeps highlight", func(t *testing.T) {
+		spans := []diffx.Span{
+			{Text: "hello ", Changed: false},
+			{Text: "wor", Changed: false},
+			{Text: "ld", Changed: true},
+		}
+		rows := wrapSpansWithMethod(spans, 8, ansi.WcWidth)
+		if len(rows) != 2 {
+			t.Fatalf("got %d rows (%+v), want 2", len(rows), rows)
+		}
+		if got := rowText(rows[0]); got != "hello" {
+			t.Errorf("row 0 = %q, want %q", got, "hello")
+		}
+		if rows[1].wrapSep != " " {
+			t.Errorf("row 1 wrapSep = %q, want %q", rows[1].wrapSep, " ")
+		}
+		wantSpans := []diffx.Span{{Text: "wor", Changed: false}, {Text: "ld", Changed: true}}
+		if len(rows[1].spans) != len(wantSpans) {
+			t.Fatalf("row 1 spans = %+v, want %+v", rows[1].spans, wantSpans)
+		}
+		for i, want := range wantSpans {
+			if rows[1].spans[i] != want {
+				t.Errorf("row 1 span[%d] = %+v, want %+v", i, rows[1].spans[i], want)
+			}
+		}
+	})
+
+	t.Run("leading indentation preserved and oversized indentation grapheme-wraps", func(t *testing.T) {
+		rows := wrapSpansWithMethod([]diffx.Span{{Text: "    alpha beta"}}, 10, ansi.WcWidth)
+		if len(rows) != 2 {
+			t.Fatalf("got %d rows (%+v), want 2", len(rows), rows)
+		}
+		if got := rowText(rows[0]); got != "    alpha" {
+			t.Errorf("row 0 = %q, want %q", got, "    alpha")
+		}
+		if got := rowText(rows[1]); got != "beta" || rows[1].wrapSep != " " {
+			t.Errorf("row 1 = (%q, sep=%q), want (%q, %q)", got, rows[1].wrapSep, "beta", " ")
+		}
+
+		// Tab expands to 4 spaces; 10 leading spaces in width 6 wrap by grapheme.
+		deep := wrapSpansWithMethod([]diffx.Span{{Text: "\t\t  x"}}, 6, ansi.WcWidth)
+		if len(deep) != 2 {
+			t.Fatalf("deep indent got %d rows (%+v), want 2", len(deep), deep)
+		}
+		if got := rowText(deep[0]); got != "      " {
+			t.Errorf("deep row 0 = %q, want 6 spaces", got)
+		}
+		if got := rowText(deep[1]); got != "    x" || deep[1].wrapSep != "" {
+			t.Errorf("deep row 1 = (%q, sep=%q), want (%q, %q)", got, deep[1].wrapSep, "    x", "")
+		}
+	})
+
+	t.Run("oversized token starts on a fresh row after earlier text and grapheme-wraps", func(t *testing.T) {
+		token := "https://example.com/very/long/path"
+		rows := wrapSpansWithMethod([]diffx.Span{{Text: "see " + token + " ok"}}, 14, ansi.WcWidth)
+		wantText := []string{"see", "https://exampl", "e.com/very/lon", "g/path ok"}
+		wantSep := []string{"", " ", "", ""}
+		if len(rows) != len(wantText) {
+			t.Fatalf("got %d rows (%+v), want %d", len(rows), rows, len(wantText))
+		}
+		for i := range wantText {
+			if got := rowText(rows[i]); got != wantText[i] {
+				t.Errorf("row %d = %q, want %q", i, got, wantText[i])
+			}
+			if rows[i].wrapSep != wantSep[i] {
+				t.Errorf("row %d wrapSep = %q, want %q", i, rows[i].wrapSep, wantSep[i])
+			}
+		}
+
+		// Oversized token at column 0 wraps directly across rows with empty wrapSep.
+		direct := wrapSpansWithMethod([]diffx.Span{{Text: "abcdefghijklmno"}}, 6, ansi.WcWidth)
+		wantDirect := []string{"abcdef", "ghijkl", "mno"}
+		if len(direct) != len(wantDirect) {
+			t.Fatalf("direct got %d rows (%+v), want %d", len(direct), direct, len(wantDirect))
+		}
+		for i, want := range wantDirect {
+			if got := rowText(direct[i]); got != want || direct[i].wrapSep != "" {
+				t.Errorf("direct row %d = (%q, sep=%q), want (%q, %q)", i, got, direct[i].wrapSep, want, "")
+			}
+		}
+	})
+
+	t.Run("trailing whitespace never overflows content width", func(t *testing.T) {
+		rows := wrapSpansWithMethod([]diffx.Span{{Text: "hello     "}}, 7, ansi.WcWidth)
+		if len(rows) != 1 {
+			t.Fatalf("got %d rows (%+v), want 1", len(rows), rows)
+		}
+		if got := rowText(rows[0]); got != "hello  " {
+			t.Errorf("row 0 = %q, want %q", got, "hello  ")
+		}
+	})
+}
+
+func TestRenderGitLabDiffWordWrapAndWidthMethods(t *testing.T) {
+	th := newTheme(true)
+	oldText := "When the user clicks an old button it moves one tab\n"
+	newText := "When the user clicks a shiny-new-button it jumps straight to the hidden tab https://example.com/a/b/c/d/e/f 日本語\n"
+	parsed := diffx.Parse(diffx.Unified("a", "b", oldText, newText, 3))
+
+	for _, wm := range []ansi.Method{ansi.WcWidth, ansi.GraphemeWidth} {
+		for _, width := range []int{60, 36, 26, 20, 12, 4} {
+			out, rows := renderGitLabDiffWithMethod(parsed, "specs/nav/spec.md", "HEAD", width, th, wm)
+			lines := strings.Split(out, "\n")
+			if len(rows) != len(lines) {
+				t.Fatalf("wm=%v width=%d: rows=%d != lines=%d", wm, width, len(rows), len(lines))
+			}
+			for i, l := range lines {
+				if got := cellWidth(l, wm); got > width {
+					t.Errorf("wm=%v width=%d line %d width %d > %d: %q", wm, width, i, got, width, ansi.Strip(l))
+				}
+				rm := rows[i]
+				if !rm.chrome {
+					if rm.end < rm.start || rm.end > width {
+						t.Errorf("wm=%v width=%d row %d invalid bounds: %+v", wm, width, i, rm)
+					}
+					// Padding right of rm.end must be spaces only.
+					if tail := ansi.Strip(cutWidth(l, rm.end, width, wm)); strings.Trim(tail, " ") != "" {
+						t.Errorf("wm=%v width=%d row %d non-space past rm.end=%d: %q", wm, width, i, rm.end, tail)
+					}
+				}
+			}
+		}
+	}
+
+	// Verify prose wraps without splitting words at width=34 (gutter 12 + sign 2 -> contentW 20).
+	out, rows := renderGitLabDiffWithMethod(parsed, "specs/nav/spec.md", "HEAD", 34, th, ansi.WcWidth)
+	lines := strings.Split(out, "\n")
+	var addedRows []string
+	for i, rm := range rows {
+		if rm.chrome || i < 3 {
+			continue
+		}
+		plain := ansi.Strip(lines[i])
+		if strings.Contains(plain, "│ + ") || (len(addedRows) > 0 && rm.cont) {
+			addedRows = append(addedRows, ansi.Strip(cutWidth(plain, rm.start, rm.end, ansi.WcWidth)))
+		} else if len(addedRows) > 0 {
+			break
+		}
+	}
+	if len(addedRows) < 4 {
+		t.Fatalf("expected wrapped added rows, got %q", addedRows)
+	}
+	if addedRows[0] != "When the user clicks" {
+		t.Errorf("first wrapped prose row = %q, want %q", addedRows[0], "When the user clicks")
+	}
+	// Oversized URL token must start on its own continuation row.
+	foundURLStart := false
+	for _, r := range addedRows {
+		if strings.HasPrefix(r, "https://example.com/") {
+			foundURLStart = true
+			break
+		}
+	}
+	if !foundURLStart {
+		t.Errorf("expected oversized URL token to start on a fresh row; rows = %q", addedRows)
+	}
+}

@@ -322,6 +322,7 @@ func TestDragWithNothingToCopyLeavesNoSelection(t *testing.T) {
 		startCol, startRow, endCol, endRow int
 	}{
 		{"inside one row's gutter", 2, 4, 9, 4},
+		{"inside right-hand background padding", 30, 4, 45, 4},
 		{"inside the file header bar", 2, 0, 20, 0},
 		{"across only header, rule and hunk bar", 2, 0, 30, 2},
 	}
@@ -452,4 +453,99 @@ func TestActivityDiffDragCopiesCodeOnly(t *testing.T) {
 	if len(copied) != 2 || copied[1] != copied[0] {
 		t.Errorf("y copied %q, want the same text again", copied)
 	}
+}
+
+func TestExtractAndApplySelectionWordWrappedDiff(t *testing.T) {
+	th := newTheme(true)
+	const width = 28 // gutter 12 + sign 2 -> contentW 14
+
+	t.Run("full and partial drags across word-wrapped prose", func(t *testing.T) {
+		src := "hello wonderful world today"
+		lines, rows := diffDoc("x\n", "x\n"+src+"\n", width)
+		first := rowWith(t, lines, "hello")
+		// Expected wrap at contentW=14:
+		// row first:   "hello" (end = 14+5 = 19)
+		// row first+1: "wonderful" (wrapSep=" ", end = 14+9 = 23)
+		// row first+2: "world today" (wrapSep=" ", end = 14+11 = 25)
+		if !rows[first+1].cont || rows[first+1].wrapSep != " " || !rows[first+2].cont || rows[first+2].wrapSep != " " {
+			t.Fatalf("unexpected wrap metadata: %+v", rows[first:first+3])
+		}
+		start := rows[first].start
+
+		// Full drag across all wrapped rows reconstructs exact line with no padding spaces.
+		fullSel := selection{active: true, anchor: docPos{first, 0}, head: docPos{first + 2, 500}}
+		if got := extractSelection(lines, rows, fullSel); got != src {
+			t.Errorf("full drag = %q, want %q", got, src)
+		}
+
+		// Partial drag starting mid-Row 0 ("llo") and ending mid-Row 1 ("wond").
+		midSel := selection{active: true, anchor: docPos{first, start + 2}, head: docPos{first + 1, start + 3}}
+		if got, want := extractSelection(lines, rows, midSel), "llo wond"; got != want {
+			t.Errorf("mid-to-mid drag = %q, want %q", got, want)
+		}
+
+		// Drag starting on Row 1 has no stray leading space.
+		fromRow1 := selection{active: true, anchor: docPos{first + 1, 0}, head: docPos{first + 2, 500}}
+		if got, want := extractSelection(lines, rows, fromRow1), "wonderful world today"; got != want {
+			t.Errorf("start on row 1 = %q, want %q", got, want)
+		}
+
+		// Drag ending before Row 0's end has no stray trailing space.
+		beforeEnd := selection{active: true, anchor: docPos{first, start}, head: docPos{first, start + 2}}
+		if got, want := extractSelection(lines, rows, beforeEnd), "hel"; got != want {
+			t.Errorf("end before row 0 end = %q, want %q", got, want)
+		}
+
+		// Drag starting inside Row 0's right-hand padding into Row 1 has no stray leading space.
+		fromPad := selection{active: true, anchor: docPos{first, rows[first].end + 2}, head: docPos{first + 1, start + 3}}
+		if got, want := extractSelection(lines, rows, fromPad), "wond"; got != want {
+			t.Errorf("start in row 0 padding = %q, want %q", got, want)
+		}
+
+		// Drag strictly inside right-hand background padding highlights nothing and copies nothing.
+		padOnly := selection{active: true, anchor: docPos{first, rows[first].end + 1}, head: docPos{first, width - 1}}
+		if got := extractSelection(lines, rows, padOnly); got != "" {
+			t.Errorf("padding-only extract = %q, want empty", got)
+		}
+		highlighted := strings.Split(applySelection(lines, rows, padOnly, th.docSel), "\n")
+		if highlighted[first] != lines[first] {
+			t.Errorf("padding-only drag should not highlight row %d", first)
+		}
+	})
+
+	t.Run("multi-space break whitespace preserved across wrap", func(t *testing.T) {
+		src := "hello   wonderful"
+		lines, rows := diffDoc("x\n", "x\n"+src+"\n", width)
+		first := rowWith(t, lines, "hello")
+		if !rows[first+1].cont || rows[first+1].wrapSep != "   " {
+			t.Fatalf("expected 3-space wrapSep on row %d, got %+v", first+1, rows[first+1])
+		}
+		sel := selection{active: true, anchor: docPos{first, 0}, head: docPos{first + 1, 500}}
+		if got := extractSelection(lines, rows, sel); got != src {
+			t.Errorf("multi-space extract = %q, want %q", got, src)
+		}
+	})
+
+	t.Run("oversized grapheme-wrapped token joins with empty separator after word break", func(t *testing.T) {
+		src := "url https://example.com/alpha/beta"
+		lines, rows := diffDoc("x\n", "x\n"+src+"\n", width)
+		first := rowWith(t, lines, "url")
+		if rows[first+1].wrapSep != " " || rows[first+2].wrapSep != "" {
+			t.Fatalf("unexpected oversized wrapSeps: row+1=%+v row+2=%+v", rows[first+1], rows[first+2])
+		}
+		sel := selection{active: true, anchor: docPos{first, 0}, head: docPos{first + 3, 500}}
+		if got := extractSelection(lines, rows, sel); got != src {
+			t.Errorf("oversized token extract = %q, want %q", got, src)
+		}
+	})
+
+	t.Run("multi-line selection preserves blank diff source lines alongside wrapped lines", func(t *testing.T) {
+		wrapped := "hello wonderful world"
+		lines, rows := diffDoc("a\n\nb\n", "a\n\n"+wrapped+"\n\nc\n", width)
+		sel := selection{active: true, anchor: docPos{0, 0}, head: docPos{len(lines) - 1, 500}}
+		want := "a\n\nb\n" + wrapped + "\n\nc"
+		if got := extractSelection(lines, rows, sel); got != want {
+			t.Errorf("multi-line extract = %q, want %q", got, want)
+		}
+	})
 }

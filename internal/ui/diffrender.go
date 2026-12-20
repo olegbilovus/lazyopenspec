@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"unicode"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -15,9 +16,11 @@ import (
 // real content from decoration. The zero value is an ordinary content row whose
 // text starts at column 0, which is what markdown and plain text rows use.
 type rowMeta struct {
-	chrome bool // decoration only (header bar, divider, hunk bar): never selectable
-	start  int  // first display column of selectable text (gutter and sign are left of it)
-	cont   bool // soft-wrap continuation of the previous row's source line
+	chrome  bool   // decoration only (header bar, divider, hunk bar): never selectable
+	start   int    // first display column of selectable text (gutter and sign are left of it)
+	end     int    // exclusive display column of source text before background padding (0 when unset)
+	cont    bool   // soft-wrap continuation of the previous row's source line
+	wrapSep string // omitted whitespace between the previous row and this continuation row
 }
 
 // rowAt returns the metadata for row i, or the zero value when rows is nil or
@@ -90,9 +93,9 @@ func renderGitLabDiffWithMethod(parsed diffx.ParsedDiff, headerPath, sourceBadge
 			}
 			wrapped := wrapSpansWithMethod(spans, contentW, wm)
 			if len(wrapped) == 0 {
-				wrapped = [][]diffx.Span{{}}
+				wrapped = []wrappedDiffRow{{}}
 			}
-			for wIdx, rowSpans := range wrapped {
+			for wIdx, row := range wrapped {
 				var sb strings.Builder
 				used := 0
 				if showGutter {
@@ -116,7 +119,7 @@ func renderGitLabDiffWithMethod(parsed diffx.ParsedDiff, headerPath, sourceBadge
 				}
 				used += signW
 
-				for _, sp := range rowSpans {
+				for _, sp := range row.spans {
 					if sp.Text == "" {
 						continue
 					}
@@ -127,10 +130,16 @@ func renderGitLabDiffWithMethod(parsed diffx.ParsedDiff, headerPath, sourceBadge
 					sb.WriteString(st.Render(sp.Text))
 					used += cellWidth(sp.Text, wm)
 				}
+				endCol := min(used, width)
 				if pad := width - used; pad > 0 {
 					sb.WriteString(lineSt.Render(strings.Repeat(" ", pad)))
 				}
-				emit(truncateWidth(sb.String(), width, "", wm), rowMeta{start: gutterW + signW, cont: wIdx > 0})
+				emit(truncateWidth(sb.String(), width, "", wm), rowMeta{
+					start:   gutterW + signW,
+					end:     endCol,
+					cont:    wIdx > 0,
+					wrapSep: row.wrapSep,
+				})
 			}
 		}
 	}
@@ -205,48 +214,184 @@ func pairWordDiffs(lines []diffx.Line) [][]diffx.Span {
 	return res
 }
 
+type wrappedDiffRow struct {
+	spans   []diffx.Span
+	wrapSep string
+}
+
+type diffCell struct {
+	text    string
+	width   int
+	changed bool
+	isSpace bool
+}
+
+type diffToken struct {
+	cells   []diffCell
+	width   int
+	isSpace bool
+}
+
+func isSpaceGrapheme(gs string) bool {
+	if gs == "" {
+		return false
+	}
+	for _, r := range gs {
+		if r == '\u00a0' || !unicode.IsSpace(r) {
+			return false
+		}
+	}
+	return true
+}
+
 // wrapSpansWithMethod wraps styled text spans into display rows of at most
-// width cells, expanding tabs to 4 spaces so terminal widths match cell math.
-func wrapSpansWithMethod(spans []diffx.Span, width int, wm ansi.Method) [][]diffx.Span {
+// width cells at whitespace boundaries, moving oversized tokens onto a fresh
+// row before falling back to grapheme wrapping. Tabs are expanded to 4 spaces
+// so terminal widths match cell math.
+func wrapSpansWithMethod(spans []diffx.Span, width int, wm ansi.Method) []wrappedDiffRow {
 	if width <= 0 {
 		return nil
 	}
-	var rows [][]diffx.Span
-	var cur []diffx.Span
-	col := 0
-
-	push := func(text string, changed bool) {
-		if text == "" {
-			return
-		}
-		if n := len(cur); n > 0 && cur[n-1].Changed == changed {
-			cur[n-1].Text += text
-		} else {
-			cur = append(cur, diffx.Span{Text: text, Changed: changed})
-		}
-	}
-
+	var cells []diffCell
 	for _, sp := range spans {
 		text := strings.ReplaceAll(sp.Text, "\t", "    ")
 		gr := uniseg.NewGraphemes(text)
 		for gr.Next() {
 			gs := gr.Str()
-			rw := cellWidth(gs, wm)
-			if rw <= 0 {
-				push(gs, sp.Changed)
-				continue
-			}
-			if col+rw > width && col > 0 {
-				rows = append(rows, cur)
-				cur = nil
-				col = 0
-			}
-			push(gs, sp.Changed)
-			col += rw
+			cells = append(cells, diffCell{
+				text:    gs,
+				width:   cellWidth(gs, wm),
+				changed: sp.Changed,
+				isSpace: isSpaceGrapheme(gs),
+			})
 		}
 	}
+	if len(cells) == 0 {
+		return []wrappedDiffRow{{}}
+	}
+
+	var tokens []diffToken
+	for i := 0; i < len(cells); {
+		isSpace := cells[i].isSpace
+		j := i + 1
+		w := cells[i].width
+		for j < len(cells) && cells[j].isSpace == isSpace {
+			w += cells[j].width
+			j++
+		}
+		tokens = append(tokens, diffToken{
+			cells:   cells[i:j],
+			width:   w,
+			isSpace: isSpace,
+		})
+		i = j
+	}
+
+	var rows []wrappedDiffRow
+	var cur []diffx.Span
+	var curWrapSep string
+	col := 0
+	hasWordOnRow := false
+
+	pushCell := func(c diffCell) {
+		if c.text == "" {
+			return
+		}
+		if n := len(cur); n > 0 && cur[n-1].Changed == c.changed {
+			cur[n-1].Text += c.text
+		} else {
+			cur = append(cur, diffx.Span{Text: c.text, Changed: c.changed})
+		}
+		col += c.width
+	}
+
+	flushRow := func(nextWrapSep string) {
+		rows = append(rows, wrappedDiffRow{spans: cur, wrapSep: curWrapSep})
+		cur = nil
+		col = 0
+		hasWordOnRow = false
+		curWrapSep = nextWrapSep
+	}
+
+	emitGraphemes := func(tok diffToken) {
+		for _, c := range tok.cells {
+			if c.width > 0 && col+c.width > width && col > 0 {
+				flushRow("")
+			}
+			pushCell(c)
+		}
+	}
+
+	tokenText := func(tok diffToken) string {
+		var sb strings.Builder
+		for _, c := range tok.cells {
+			sb.WriteString(c.text)
+		}
+		return sb.String()
+	}
+
+	var pendingSpace *diffToken
+	for i := range tokens {
+		tok := tokens[i]
+		if tok.isSpace {
+			if i == 0 {
+				// Preserve real source indentation on the first row, wrapping by
+				// grapheme only when indentation itself exceeds width.
+				emitGraphemes(tok)
+			} else {
+				t := tok
+				pendingSpace = &t
+			}
+			continue
+		}
+
+		spaceW := 0
+		spaceStr := ""
+		if pendingSpace != nil {
+			spaceW = pendingSpace.width
+			spaceStr = tokenText(*pendingSpace)
+		}
+
+		if col+spaceW+tok.width <= width {
+			if pendingSpace != nil {
+				for _, c := range pendingSpace.cells {
+					pushCell(c)
+				}
+				pendingSpace = nil
+			}
+			for _, c := range tok.cells {
+				pushCell(c)
+			}
+			hasWordOnRow = true
+			continue
+		}
+
+		if col > 0 && (hasWordOnRow || tok.width <= width) {
+			flushRow(spaceStr)
+			pendingSpace = nil
+		} else if len(cur) > 0 && pendingSpace != nil {
+			flushRow(spaceStr)
+			pendingSpace = nil
+		} else if pendingSpace != nil {
+			emitGraphemes(*pendingSpace)
+			pendingSpace = nil
+		}
+
+		emitGraphemes(tok)
+		hasWordOnRow = true
+	}
+
+	if pendingSpace != nil {
+		for _, c := range pendingSpace.cells {
+			if c.width > 0 && col+c.width > width {
+				break
+			}
+			pushCell(c)
+		}
+	}
+
 	if len(cur) > 0 || len(rows) == 0 {
-		rows = append(rows, cur)
+		rows = append(rows, wrappedDiffRow{spans: cur, wrapSep: curWrapSep})
 	}
 	return rows
 }
