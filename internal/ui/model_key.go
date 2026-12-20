@@ -133,13 +133,30 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.clampAll()
 	case "v":
 		m.clearSelection()
-		// Flip the current layout; this pins it until toggled again.
-		if m.portrait() {
-			m.portraitMode = PortraitNever
-		} else {
-			m.portraitMode = PortraitAlways
+		// Context-aware 3-state cycle: flip away from auto's orientation first,
+		// then flip back (pinned), then return to auto.
+		autoPortrait := m.width <= portraitAutoMaxWidth
+		opposite, same := PortraitAlways, PortraitNever
+		if autoPortrait {
+			opposite, same = PortraitNever, PortraitAlways
+		}
+		switch m.portraitMode {
+		case PortraitAuto, "":
+			m.portraitMode = opposite
+		case opposite:
+			m.portraitMode = same
+		default:
+			m.portraitMode = PortraitAuto
 		}
 		m.clampAll()
+		notice := "Layout: auto"
+		switch m.portraitMode {
+		case PortraitAlways:
+			notice = "Layout: portrait"
+		case PortraitNever:
+			notice = "Layout: landscape"
+		}
+		return m.setFooterNotice(notice)
 	case "r":
 		var cmds []tea.Cmd
 		for _, s := range m.repositoryMembers() {

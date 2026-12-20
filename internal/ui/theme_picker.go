@@ -163,13 +163,19 @@ func (m Model) renderThemesOverlay(r rect) string {
 
 	rows = append(rows, "")
 	hint := func(k, d string) string { return th.key.Render(k) + " " + th.keyDesc.Render(d) }
-	hints := []string{
+	anchor := hint("esc/t", "cancel")
+	full := []string{
 		hint("j/k", "preview"),
 		hint("enter/click", "apply"),
 		hint("1-7", "pick"),
-		hint("esc/t", "cancel"),
+		anchor,
 	}
-	rows = append(rows, "  "+strings.Join(hints, "  "))
+	priority := []string{
+		hint("enter", "apply"),
+		hint("1-7", "pick"),
+		hint("j/k", "preview"),
+	}
+	rows = append(rows, fitModalHints(full, priority, anchor, w))
 
 	if len(rows) > h {
 		rows = rows[:h]

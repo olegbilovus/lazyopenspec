@@ -225,6 +225,14 @@ func (m *Model) refreshGitFor(s *sessionState) tea.Cmd {
 	}
 }
 
+func (m *Model) setFooterNotice(msg string) tea.Cmd {
+	m.copySeq++
+	seq := m.copySeq
+	m.copyNotice = msg
+	m.copyUntil = m.now.Add(copyNoticeTTL)
+	return tea.Tick(copyNoticeTTL, func(time.Time) tea.Msg { return copyExpireMsg{seq: seq} })
+}
+
 // Update handles messages.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd, _ := m.update(msg)

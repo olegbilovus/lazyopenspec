@@ -423,3 +423,64 @@ func TestSessionSwitcherLocalVsActiveCounts(t *testing.T) {
 		t.Errorf("standalone session row 2 = %q, want %q", row2, "3 active")
 	}
 }
+
+func TestSessionSwitcherFooterHintsResponsive(t *testing.T) {
+	hintLine := func(modal string) string {
+		lines := strings.Split(ansi.Strip(modal), "\n")
+		if len(lines) < 2 {
+			t.Fatalf("unexpected short modal:\n%s", ansi.Strip(modal))
+		}
+		return lines[len(lines)-2]
+	}
+
+	// 60x16 with 2 sessions: priority hints fit whole with no ellipsis.
+	m2, _, _ := multiSessionModel(t, 60, 16, false)
+	m2 = step(t, m2, key("x"))
+	narrow2 := hintLine(m2.renderSessionsOverlay(m2.sessionModalRect()))
+	if strings.Contains(narrow2, "…") {
+		t.Fatalf("60x16 (2 sessions) footer truncated mid-token: %q", narrow2)
+	}
+	for _, want := range []string{"enter switch", "a add dir", "d close", "esc/x close"} {
+		if !strings.Contains(narrow2, want) {
+			t.Errorf("60x16 (2 sessions) footer %q missing %q", narrow2, want)
+		}
+	}
+
+	// 60x16 with 1 session: omits d close and retains j/k move with no ellipsis.
+	m1 := fixtureModel(t, 60, 16)
+	m1 = step(t, m1, key("x"))
+	narrow1 := hintLine(m1.renderSessionsOverlay(m1.sessionModalRect()))
+	if strings.Contains(narrow1, "…") {
+		t.Fatalf("60x16 (1 session) footer truncated mid-token: %q", narrow1)
+	}
+	for _, want := range []string{"enter switch", "a add dir", "j/k move", "esc/x close"} {
+		if !strings.Contains(narrow1, want) {
+			t.Errorf("60x16 (1 session) footer %q missing %q", narrow1, want)
+		}
+	}
+	if strings.Contains(narrow1, "d close") {
+		t.Errorf("60x16 (1 session) footer %q should omit d close", narrow1)
+	}
+
+	// 140x40 with 2 sessions: renders full wide hints without truncation.
+	mWide, _, _ := multiSessionModel(t, 140, 40, false)
+	mWide = step(t, mWide, key("x"))
+	wide := hintLine(mWide.renderSessionsOverlay(mWide.sessionModalRect()))
+	if strings.Contains(wide, "…") {
+		t.Fatalf("140x40 footer truncated: %q", wide)
+	}
+	for _, want := range []string{"j/k move", "PgUp/PgDn scroll", "enter/click switch", "1-9 jump", "a add dir", "d close", "esc/x close"} {
+		if !strings.Contains(wide, want) {
+			t.Errorf("140x40 footer %q missing %q", wide, want)
+		}
+	}
+
+	// Ultra-narrow add-session prompt keeps esc cancel whole without mid-token truncation.
+	mAdd := fixtureModel(t, 24, 16)
+	mAdd = step(t, mAdd, key("x"))
+	mAdd = step(t, mAdd, key("a"))
+	addLine := hintLine(mAdd.renderSessionsOverlay(mAdd.sessionModalRect()))
+	if strings.Contains(addLine, "…") || !strings.Contains(addLine, "esc cancel") {
+		t.Errorf("24x16 add-session footer = %q, want whole esc cancel without ellipsis", addLine)
+	}
+}

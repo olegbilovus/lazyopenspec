@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"time"
-
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -192,16 +190,11 @@ func (m *Model) copySelection() tea.Cmd {
 	if text == "" {
 		return nil
 	}
-	m.copySeq++
-	seq := m.copySeq
-	m.copyNotice = copyFeedback(text)
-	m.copyUntil = m.now.Add(copyNoticeTTL)
 	copyFn := m.copyClipboard
 	if copyFn == nil {
 		copyFn = copyToClipboardCmd
 	}
-	expire := tea.Tick(copyNoticeTTL, func(time.Time) tea.Msg { return copyExpireMsg{seq: seq} })
-	return tea.Batch(copyFn(text), expire)
+	return tea.Batch(copyFn(text), m.setFooterNotice(copyFeedback(text)))
 }
 
 func (m Model) screenToDocPos(x, y int) docPos {

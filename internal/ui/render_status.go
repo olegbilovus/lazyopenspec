@@ -311,3 +311,45 @@ func joinFooterHints(hints []string, help string, width int) string {
 	}
 	return left + help
 }
+
+func fitModalHints(full, priority []string, anchor string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if len(full) > 0 {
+		line := "  " + strings.Join(full, "  ")
+		if lipgloss.Width(line) <= width {
+			return line
+		}
+	}
+	anchorW := lipgloss.Width(anchor)
+	if anchor != "" && anchorW > width {
+		return ""
+	}
+	if anchor != "" && 2+anchorW > width {
+		return anchor
+	}
+	var kept []string
+	used := 2 + anchorW
+	for _, h := range priority {
+		if h == "" {
+			continue
+		}
+		sep := 2
+		if anchor == "" && len(kept) == 0 {
+			sep = 0
+		}
+		cells := lipgloss.Width(h) + sep
+		if used+cells <= width {
+			kept = append(kept, h)
+			used += cells
+		}
+	}
+	if anchor != "" {
+		kept = append(kept, anchor)
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	return "  " + strings.Join(kept, "  ")
+}
