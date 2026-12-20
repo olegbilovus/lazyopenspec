@@ -16,6 +16,13 @@
       "groupName": "go dependencies (non-major)"
     },
     {
+      "description": "Hold chroma/v3 until charm.land/glamour moves off chroma/v2",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/alecthomas/chroma/v2"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "Group non-major GitHub Actions updates",
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
