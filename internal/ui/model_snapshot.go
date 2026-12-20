@@ -43,6 +43,9 @@ func (m *Model) applySnapshotFor(s *sessionState, next *spec.Snapshot) []tea.Cmd
 		}
 	}
 	if isActive {
+		if prev == nil {
+			m.focusWorktreeItems()
+		}
 		for p := range panelID(numLists) {
 			if p == panelActivity {
 				continue
@@ -60,6 +63,8 @@ func (m *Model) applySnapshotFor(s *sessionState, next *spec.Snapshot) []tea.Cmd
 				m.activateActivityRow(m.cursors[panelActivity])
 			}
 		}
+	} else if m.group != "" && s.group == m.group {
+		m.clampAll()
 	}
 	return []tea.Cmd{m.refreshGitFor(s)}
 }
@@ -172,7 +177,9 @@ func (m *Model) clampAll() {
 		}
 		off = clamp(off, 0, max(n-h, 0))
 		m.cursors[p], m.offsets[p] = c, off
-		m.selected[p] = m.idAt(p, c)
+		if m.snap != nil || p == panelActivity || m.selected[p] != "" {
+			m.selected[p] = m.idAt(p, c)
+		}
 	}
 }
 

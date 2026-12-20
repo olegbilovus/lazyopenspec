@@ -198,5 +198,5 @@ func (m Model) renderHelpOverlay(r rect) string {
 	if len(lines) > vis {
 		footer = th.muted.Render(fmt.Sprintf("%d-%d of %d", off+1, end, len(lines)))
 	}
-	return box(th, th.title.Render("Keys"), footer, strings.Join(rows, "\n"), r.w, r.h, true)
+	return m.box(th.title.Render("Keys"), footer, strings.Join(rows, "\n"), r.w, r.h, true)
 }

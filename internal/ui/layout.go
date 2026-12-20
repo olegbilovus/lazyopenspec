@@ -201,6 +201,14 @@ func allocate(want, share [numLists]int, total int, focus panelID) [numLists]int
 // box draws a rounded border around body with a title embedded in the top
 // edge and an optional footer in the bottom edge, lazygit-style.
 func box(t theme, title, footer, body string, w, h int, focused bool) string {
+	return boxWithMethod(t, title, footer, body, w, h, focused, ansi.WcWidth)
+}
+
+func (m Model) box(title, footer, body string, w, h int, focused bool) string {
+	return boxWithMethod(m.theme, title, footer, body, w, h, focused, m.widthMethod)
+}
+
+func boxWithMethod(t theme, title, footer, body string, w, h int, focused bool, wm ansi.Method) string {
 	if w < 2 || h < 1 {
 		return ""
 	}
@@ -212,8 +220,8 @@ func box(t theme, title, footer, body string, w, h int, focused bool) string {
 	innerW := w - 2
 
 	edge := func(left, right, label string) string {
-		label = ansi.Truncate(label, max(innerW-2, 0), "…")
-		fill := innerW - lipgloss.Width(label)
+		label = truncateWidth(label, max(innerW-2, 0), "…", wm)
+		fill := innerW - cellWidth(label, wm)
 		if label != "" {
 			fill -= 2
 			label = border.Render(b.Top) + label + border.Render(b.Top)
@@ -234,7 +242,7 @@ func box(t theme, title, footer, body string, w, h int, focused bool) string {
 		}
 		sb.WriteString("\n")
 		sb.WriteString(border.Render(b.Left))
-		sb.WriteString(fit(line, innerW))
+		sb.WriteString(fitWidth(line, innerW, wm))
 		sb.WriteString(border.Render(b.Right))
 	}
 	sb.WriteString("\n")
@@ -245,14 +253,7 @@ func box(t theme, title, footer, body string, w, h int, focused bool) string {
 
 // fit truncates or right-pads s to exactly w cells.
 func fit(s string, w int) string {
-	if w <= 0 {
-		return ""
-	}
-	s = ansi.Truncate(s, w, "…")
-	if pad := w - lipgloss.Width(s); pad > 0 {
-		s += strings.Repeat(" ", pad)
-	}
-	return s
+	return fitWidth(s, w, ansi.WcWidth)
 }
 
 func (m Model) mainViewportRect() rect {

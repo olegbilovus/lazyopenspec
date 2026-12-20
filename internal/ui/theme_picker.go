@@ -158,12 +158,12 @@ func (m Model) renderThemesOverlay(r rect) string {
 	if len(rows) > h {
 		rows = rows[:h]
 	}
-	return box(th, title, footer, strings.Join(rows, "\n"), r.w, r.h, true)
+	return m.box(title, footer, strings.Join(rows, "\n"), r.w, r.h, true)
 }
 
 // overlayAt composites modal on top of bg at (x, y) within a bodyW x bodyH canvas,
 // preserving ANSI styling on both sides of the floating window.
-func overlayAt(bg, modal string, bodyW, bodyH, x, y, modalW int) string {
+func overlayAt(bg, modal string, bodyW, bodyH, x, y, modalW int, wm ansi.Method) string {
 	bgLines := strings.Split(bg, "\n")
 	for len(bgLines) < bodyH {
 		bgLines = append(bgLines, "")
@@ -175,19 +175,19 @@ func overlayAt(bg, modal string, bodyW, bodyH, x, y, modalW int) string {
 			continue
 		}
 		line := bgLines[row]
-		if w := ansi.StringWidth(line); w < bodyW {
+		if w := cellWidth(line, wm); w < bodyW {
 			line += strings.Repeat(" ", bodyW-w)
 		}
 		left := ""
 		if x > 0 {
-			left = ansi.Cut(line, 0, x)
-			if lw := ansi.StringWidth(left); lw < x {
+			left = cutWidth(line, 0, x, wm)
+			if lw := cellWidth(left, wm); lw < x {
 				left += strings.Repeat(" ", x-lw)
 			}
 		}
 		right := ""
 		if end := x + modalW; end < bodyW {
-			right = ansi.Cut(line, end, bodyW)
+			right = cutWidth(line, end, bodyW, wm)
 		}
 		bgLines[row] = left + "\x1b[0m" + ml + "\x1b[0m" + right
 	}
@@ -199,7 +199,7 @@ func (m Model) renderThemeRow(i, w int) string {
 	spec := builtinThemes[i]
 	p := spec.palette(m.isDark)
 	sel := i == m.themeCursor
-	pt := &painter{bg: sel, th: th, w: w}
+	pt := &painter{bg: sel, th: th, w: w, wm: m.widthMethod}
 
 	cursor := " "
 	if sel {

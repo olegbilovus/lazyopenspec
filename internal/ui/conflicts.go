@@ -135,6 +135,13 @@ func (m Model) sourceLocation(source spec.ConflictSource) string {
 	return file
 }
 
+func (m Model) sourceFullLabel(source spec.ConflictSource) string {
+	if s := m.sessionForRoot(source.Root); s != nil {
+		return strings.TrimSpace(s.branchLabel() + " " + s.display)
+	}
+	return source.Root
+}
+
 func (m Model) sourceLabel(source spec.ConflictSource, w int) string {
 	if s := m.sessionForRoot(source.Root); s != nil {
 		branch := s.branchLabel()

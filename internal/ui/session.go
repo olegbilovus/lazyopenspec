@@ -485,5 +485,5 @@ func (m Model) renderSessionsOverlay(r rect) string {
 	if len(rows) > h {
 		rows = rows[:h]
 	}
-	return box(th, title, footer, strings.Join(rows, "\n"), r.w, r.h, true)
+	return m.box(title, footer, strings.Join(rows, "\n"), r.w, r.h, true)
 }

@@ -102,7 +102,7 @@ func (m *Model) diffContent(tb tab, dirty string, width int) (string, []rowMeta,
 func (m Model) colorDiff(diff, headerPath, sourceBadge string, width int) (string, []rowMeta) {
 	parsed := diffx.Parse(diff)
 	if len(parsed.Hunks) > 0 {
-		return renderGitLabDiff(parsed, headerPath, sourceBadge, width, m.theme)
+		return renderGitLabDiffWithMethod(parsed, headerPath, sourceBadge, width, m.theme, m.widthMethod)
 	}
 	t := m.theme
 	var sb strings.Builder
@@ -152,7 +152,7 @@ func (m Model) renderMain(r rect, layout detailLayout) string {
 	case t.change.Archived:
 		title = "Archived " + m.theme.bold.Render(t.change.Name)
 	default:
-		title = "Change " + m.theme.bold.Render(t.change.ID)
+		title = "Change " + m.theme.bold.Render(m.nativeID(t.change.ID))
 	}
 	if layout.compact {
 		header = header[:0]
@@ -178,7 +178,7 @@ func (m Model) renderMain(r rect, layout detailLayout) string {
 	if m.vp.TotalLineCount() > m.vp.Height() {
 		footer = m.theme.muted.Render(fmt.Sprintf("%3.f%%", m.vp.ScrollPercent()*100))
 	}
-	return box(m.theme, title, footer, body, r.w, r.h, focused)
+	return m.box(title, footer, body, r.w, r.h, focused)
 }
 
 // mdRenderer caches glamour renderers per style/width and rendered output

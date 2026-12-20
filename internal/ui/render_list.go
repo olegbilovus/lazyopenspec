@@ -29,7 +29,7 @@ func (m Model) renderPanel(p panelID, r rect) string {
 	}
 
 	rows := m.listRows(p, r.w-2, r.h-2)
-	return box(th, title, footer, strings.Join(rows, "\n"), r.w, r.h, focused)
+	return m.box(title, footer, strings.Join(rows, "\n"), r.w, r.h, focused)
 }
 
 func (m Model) renderCompactLists(g geometry) string {
@@ -47,14 +47,14 @@ func (m Model) renderCompactLists(g geometry) string {
 		if panelID(p) == active {
 			style = m.theme.title
 		}
-		out.WriteString(fit(style.Render(label), r.w))
+		out.WriteString(fitWidth(style.Render(label), r.w, m.widthMethod))
 	}
 	out.WriteByte('\n')
 	r := g.panels[active]
 	rows := m.listRows(active, r.w, r.h)
 	for i := range r.h {
 		if i < len(rows) {
-			out.WriteString(fit(rows[i], r.w))
+			out.WriteString(fitWidth(rows[i], r.w, m.widthMethod))
 		}
 		out.WriteByte('\n')
 	}
@@ -98,6 +98,7 @@ type painter struct {
 	bg  bool
 	th  theme
 	w   int
+	wm  ansi.Method
 	out strings.Builder
 }
 
@@ -109,8 +110,8 @@ func (p *painter) put(st lipgloss.Style, s string) {
 }
 
 func (p *painter) String() string {
-	s := ansi.Truncate(p.out.String(), p.w, "…")
-	if pad := p.w - lipgloss.Width(s); pad > 0 {
+	s := truncateWidth(p.out.String(), p.w, "…", p.wm)
+	if pad := p.w - cellWidth(s, p.wm); pad > 0 {
 		st := lipgloss.NewStyle()
 		if p.bg {
 			st = st.Background(p.th.selBg)
@@ -122,7 +123,7 @@ func (p *painter) String() string {
 
 func (m Model) renderRow(p panelID, i, w int, sel, active bool) string {
 	th := m.theme
-	pt := &painter{bg: sel, th: th, w: w}
+	pt := &painter{bg: sel, th: th, w: w, wm: m.widthMethod}
 	nameSt := lipgloss.NewStyle().Foreground(th.text)
 	if active {
 		nameSt = nameSt.Bold(true).Foreground(th.accent)

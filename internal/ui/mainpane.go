@@ -157,7 +157,7 @@ func (m *Model) syncMain() tea.Cmd {
 	if snapshot != nil {
 		state = fmt.Sprint(snapshot.Exists)
 	}
-	contentKey := fmt.Sprintf("%s|%d|%s|%dx%d|%s|%t|%s|%d", viewKey, tb.mod.UnixNano(), dirty, w, vpH, m.theme.name, m.theme.isDark, state, m.problemCursor)
+	contentKey := fmt.Sprintf("%s|%d|%s|%dx%d|%s|%t|%s|%d|%d", viewKey, tb.mod.UnixNano(), dirty, w, vpH, m.theme.name, m.theme.isDark, state, m.problemCursor, m.widthMethod)
 	if contentKey == m.mainKey && tb.content == m.rawContent && m.vp.Width() == w && m.vp.Height() == vpH {
 		return nil
 	}
@@ -201,7 +201,7 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 	oldText, newText, badge, baseStamp := m.activityDiffTexts(entry, verIdx)
 
 	viewKey := fmt.Sprintf("act:%s|v%d|%t|%t", entry.key, ver.num, m.diffMode, m.diffTotal)
-	contentKey := fmt.Sprintf("%s|%d|%d|%s|%dx%d|%s|%t", viewKey, ver.time.UnixNano(), len(ver.content), baseStamp, w, vpH, m.theme.name, m.theme.isDark)
+	contentKey := fmt.Sprintf("%s|%d|%d|%s|%dx%d|%s|%t|%d", viewKey, ver.time.UnixNano(), len(ver.content), baseStamp, w, vpH, m.theme.name, m.theme.isDark, m.widthMethod)
 	if contentKey == m.mainKey && ver.content == m.rawContent && m.vp.Width() == w && m.vp.Height() == vpH {
 		return nil
 	}
@@ -219,7 +219,7 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 		if u == "" {
 			content = m.theme.muted.Render(fmt.Sprintf("\n  No differences (%s).", badge))
 		} else {
-			content, rows = renderGitLabDiff(diffx.Parse(u), headerPath, badge, w, m.theme)
+			content, rows = renderGitLabDiffWithMethod(diffx.Parse(u), headerPath, badge, w, m.theme, m.widthMethod)
 			selectable = true
 		}
 	} else if entry.event.Item == spec.ItemSpec && entry.event.ID == spec.ConfigID {

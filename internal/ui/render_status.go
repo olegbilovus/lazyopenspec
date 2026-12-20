@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -49,15 +50,18 @@ func (m Model) renderHeaderWithPill() (string, int, int) {
 	}
 	pathIndex := len(left)
 	left = append(left, "")
+
+	var worktreeSeg, branchSeg, compactBranchSeg, statsSeg, shortStatsSeg string
 	if m.repositoryView != nil {
-		left = append(left, th.muted.Render(plural(m.repositoryView.count, "worktree")))
+		worktreeSeg = th.muted.Render(plural(m.repositoryView.count, "worktree"))
 	}
 	if m.git.Branch != "" {
-		branch := " " + m.git.Branch
+		branchText := m.git.Branch
 		if n := len(m.git.Dirty); n > 0 {
-			branch += th.modSt.Render(fmt.Sprintf(" +%d uncommitted", n))
+			branchText += th.modSt.Render(fmt.Sprintf(" +%d uncommitted", n))
 		}
-		left = append(left, th.renSt.Render(branch))
+		branchSeg = th.renSt.Render(" " + branchText)
+		compactBranchSeg = th.renSt.Render(branchText)
 	}
 	if snapshot != nil && snapshot.Exists {
 		active, done := 0, 0
@@ -69,9 +73,10 @@ func (m Model) renderHeaderWithPill() (string, int, int) {
 		}
 		stats := fmt.Sprintf("%d active", active)
 		if done > 0 {
+			shortStatsSeg = th.muted.Render(fmt.Sprintf("%d active, %d ready", active, done))
 			stats += fmt.Sprintf(", %d ready to archive", done)
 		}
-		left = append(left, th.muted.Render(stats))
+		statsSeg = th.muted.Render(stats)
 	}
 
 	var right []string
@@ -91,13 +96,50 @@ func (m Model) renderHeaderWithPill() (string, int, int) {
 	}
 	right = append(right, live+" "+th.muted.Render(status)+" ")
 	rightStr := strings.Join(right, sep)
-	available := m.width - lipgloss.Width(strings.Join(left, sep)) - lipgloss.Width(rightStr) - 1
-	path := compactPath(tildePath(shown), available)
-	if available < lipgloss.Width(path) {
-		return m.renderCompactStatus(path, pill, errors, left[pathIndex+1:], right)
+
+	nonEmpty := func(items ...string) []string {
+		out := make([]string, 0, len(items))
+		for _, item := range items {
+			if item != "" {
+				out = append(out, item)
+			}
+		}
+		return out
 	}
-	left[pathIndex] = th.bold.Render(path)
-	return spread(strings.Join(left, sep), rightStr, m.width), pillX0, pillX1
+
+	candidates := [][]string{
+		nonEmpty(worktreeSeg, branchSeg, statsSeg),
+	}
+	if shortStatsSeg != "" {
+		candidates = append(candidates, nonEmpty(worktreeSeg, branchSeg, shortStatsSeg))
+	}
+	if statsSeg != "" {
+		candidates = append(candidates, nonEmpty(worktreeSeg, branchSeg))
+	}
+	if worktreeSeg != "" {
+		candidates = append(candidates, nonEmpty(branchSeg))
+	}
+	if branchSeg != "" {
+		candidates = append(candidates, nil)
+	}
+
+	tilded := tildePath(shown)
+	rightW := lipgloss.Width(rightStr)
+	for _, opt := range candidates {
+		fullLeft := append(slices.Clone(left), opt...)
+		available := m.width - lipgloss.Width(strings.Join(fullLeft, sep)) - rightW - 1
+		path := compactPath(tilded, available)
+		if available >= lipgloss.Width(path) {
+			fullLeft[pathIndex] = th.bold.Render(path)
+			return spread(strings.Join(fullLeft, sep), rightStr, m.width), pillX0, pillX1
+		}
+	}
+
+	compactOptional := nonEmpty(compactBranchSeg, worktreeSeg, shortStatsSeg)
+	if shortStatsSeg == "" {
+		compactOptional = nonEmpty(compactBranchSeg, worktreeSeg, statsSeg)
+	}
+	return m.renderCompactStatus(compactPath(tilded, 0), pill, errors, compactOptional, right)
 }
 
 func (m Model) renderCompactStatus(name, pill string, errors int, optional, right []string) (string, int, int) {
@@ -138,12 +180,39 @@ func (m Model) renderCompactStatus(name, pill string, errors int, optional, righ
 			pillX0, pillX1 = 0, 0
 		}
 	}
-	for _, group := range [][]string{parts, right, optional} {
-		for _, part := range group {
-			if lipgloss.Width(line)+2+lipgloss.Width(part) <= m.width {
-				line += "  " + part
-			}
+	for _, part := range parts {
+		if lipgloss.Width(line)+2+lipgloss.Width(part) <= m.width {
+			line += "  " + part
 		}
+	}
+	var keptRight []string
+	rightStr := ""
+	for _, part := range right {
+		cand := part
+		if rightStr != "" {
+			cand = rightStr + "  " + part
+		}
+		if lipgloss.Width(line)+2+lipgloss.Width(cand) <= m.width {
+			keptRight = append(keptRight, part)
+			rightStr = cand
+		}
+	}
+	// If only FOLLOW fit (without the live status which carries a trailing space),
+	// keep a 1-cell right margin when space permits.
+	if len(keptRight) == 1 && !strings.HasSuffix(rightStr, " ") && lipgloss.Width(line)+2+lipgloss.Width(rightStr)+1 <= m.width {
+		rightStr += " "
+	}
+	rightReserve := 0
+	if rightStr != "" {
+		rightReserve = 2 + lipgloss.Width(rightStr)
+	}
+	for _, part := range optional {
+		if lipgloss.Width(line)+2+lipgloss.Width(part)+rightReserve <= m.width {
+			line += "  " + part
+		}
+	}
+	if rightStr != "" {
+		return spread(line, rightStr, m.width), pillX0, pillX1
 	}
 	return ansi.Truncate(line, m.width, ""), pillX0, pillX1
 }

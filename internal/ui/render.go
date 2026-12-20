@@ -2,9 +2,6 @@ package ui
 
 import (
 	"strings"
-
-	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 func (m Model) render() string {
@@ -25,23 +22,23 @@ func (m Model) render() string {
 				panels = append(panels, m.renderPanel(p, r))
 			}
 		}
-		side := lipgloss.JoinVertical(lipgloss.Left, panels...)
+		side := joinVertical(panels...)
 		if g.portrait {
-			body = lipgloss.JoinVertical(lipgloss.Left, side, main)
+			body = joinVertical(side, main)
 		} else {
-			body = lipgloss.JoinHorizontal(lipgloss.Top, side, main)
+			body = joinHorizontal(side, main, g.main.x, m.widthMethod)
 		}
 	}
 	switch {
 	case m.showThemes:
 		r := m.themeModalRect()
-		body = overlayAt(body, m.renderThemesOverlay(r), g.body.w, g.body.h, r.x-g.body.x, r.y-g.body.y, r.w)
+		body = overlayAt(body, m.renderThemesOverlay(r), g.body.w, g.body.h, r.x-g.body.x, r.y-g.body.y, r.w, m.widthMethod)
 	case m.showSessions:
 		r := m.sessionModalRect()
-		body = overlayAt(body, m.renderSessionsOverlay(r), g.body.w, g.body.h, r.x-g.body.x, r.y-g.body.y, r.w)
+		body = overlayAt(body, m.renderSessionsOverlay(r), g.body.w, g.body.h, r.x-g.body.x, r.y-g.body.y, r.w, m.widthMethod)
 	case m.showHelp:
 		r := m.helpModalRect()
-		body = overlayAt(body, m.renderHelpOverlay(r), g.body.w, g.body.h, r.x-g.body.x, r.y-g.body.y, r.w)
+		body = overlayAt(body, m.renderHelpOverlay(r), g.body.w, g.body.h, r.x-g.body.x, r.y-g.body.y, r.w, m.widthMethod)
 	}
 
 	lines := strings.Split(m.renderHeader()+"\n"+body, "\n")
@@ -53,7 +50,7 @@ func (m Model) render() string {
 	}
 	lines = append(lines, m.renderFooter())
 	for i, l := range lines {
-		lines[i] = ansi.Truncate(l, m.width, "")
+		lines[i] = truncateWidth(l, m.width, "", m.widthMethod)
 	}
 	return strings.Join(lines, "\n")
 }
