@@ -210,8 +210,8 @@ func TestDiffNilAndIdentical(t *testing.T) {
 	// openspec/ appearing from nothing: every change and spec is new.
 	empty := mustLoad(t, t.TempDir())
 	got := strip(t, Diff(empty, s, now), now)
-	if len(got) != len(s.Changes)+len(s.Specs) {
-		t.Errorf("Diff(empty, fixture) = %d events, want %d: %s", len(got), len(s.Changes)+len(s.Specs), fmtEvents(got))
+	if len(got) != len(s.Changes)+len(s.Specs)+1 {
+		t.Errorf("Diff(empty, fixture) = %d events, want %d: %s", len(got), len(s.Changes)+len(s.Specs)+1, fmtEvents(got))
 	}
 	if len(got) > 0 && got[0] != (ev{EventCreated, ItemChange, "add-csv-export-filters", "", "new change"}) {
 		t.Errorf("first event = %+v", got[0])
@@ -355,4 +355,31 @@ func TestDiffArchiveByCopyThenDelete(t *testing.T) {
 	assertEvents(t, Diff(prev, mustLoad(t, root), now), now, []ev{
 		{EventArchived, ItemArchive, "2026-10-13-add-due-dates", "", "archived"},
 	})
+}
+
+func TestConfigDiff(t *testing.T) {
+	now := time.Now()
+	old := &Snapshot{Config: &Config{Name: "config.yaml", Content: "old", ModTime: now}}
+	changed := &Snapshot{Config: &Config{Name: "config.yaml", Content: "new", ModTime: now.Add(time.Second)}}
+	empty := &Snapshot{}
+	for _, tc := range []struct {
+		name     string
+		from, to *Snapshot
+		kind     EventKind
+		detail   string
+	}{
+		{"create", empty, old, EventCreated, "new config"},
+		{"edit", old, changed, EventEdited, "edited"},
+		{"remove", old, empty, EventRemoved, "config removed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			events := Diff(tc.from, tc.to, now)
+			if len(events) != 1 || events[0].Kind != tc.kind || events[0].ID != ConfigID || events[0].Rel != "config.yaml" || events[0].Item != ItemSpec || events[0].Detail != tc.detail {
+				t.Fatalf("events = %+v", events)
+			}
+		})
+	}
+	if events := Diff(old, old, now); len(events) != 0 {
+		t.Fatalf("unchanged: %+v", events)
+	}
 }

@@ -232,7 +232,7 @@ func TestLoadFixtureCLIParity(t *testing.T) {
 	if s.Root != fixtureDir || s.Dir != filepath.Join(fixtureDir, "openspec") {
 		t.Errorf("Root, Dir = %q, %q", s.Root, s.Dir)
 	}
-	if want := filepath.Join(fixtureDir, "openspec", "config.yaml"); s.Config != want {
+	if want := filepath.Join(fixtureDir, "openspec", "config.yaml"); s.Config == nil || s.Config.Path != want {
 		t.Errorf("Config = %q, want %q", s.Config, want)
 	}
 
@@ -454,7 +454,7 @@ func TestLoadWithoutOpenspecDir(t *testing.T) {
 	if s.Exists || s.Root != root || s.Dir != filepath.Join(root, "openspec") {
 		t.Errorf("got Exists=%v Root=%q Dir=%q", s.Exists, s.Root, s.Dir)
 	}
-	if len(s.Changes)+len(s.Archive)+len(s.Specs) != 0 || s.Config != "" {
+	if len(s.Changes)+len(s.Archive)+len(s.Specs) != 0 || s.Config != nil {
 		t.Errorf("expected an empty snapshot, got %+v", s)
 	}
 }
@@ -475,17 +475,17 @@ func TestLoadMissingSubdirs(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := mustLoad(t, root)
-	if !s.Exists || len(s.Changes)+len(s.Archive)+len(s.Specs) != 0 || s.Config != "" {
+	if !s.Exists || len(s.Changes)+len(s.Archive)+len(s.Specs) != 0 || s.Config != nil {
 		t.Errorf("got %+v", s)
 	}
 
-	// Legacy project.md is used when config.yaml is absent; changes without
+	// Legacy project.md is ignored; changes without
 	// an archive dir still load.
 	writeFile(t, filepath.Join(root, "openspec", "project.md"), "# Project\n")
 	writeFile(t, filepath.Join(root, "openspec", "changes", "solo", "proposal.md"), "## Why\nSolo.\n")
 	s = mustLoad(t, root)
-	if s.Config != filepath.Join(root, "openspec", "project.md") {
-		t.Errorf("Config = %q, want project.md", s.Config)
+	if s.Config != nil {
+		t.Errorf("Config = %q, want no config", s.Config)
 	}
 	if got := changeIDs(s.Changes); !reflect.DeepEqual(got, []string{"solo"}) || s.Changes[0].Schema != "" {
 		t.Errorf("Changes = %v (schema %q)", got, s.Changes[0].Schema)
@@ -650,5 +650,65 @@ func TestArchiveSortsNewestFirstWithinADay(t *testing.T) {
 	want := []string{"2026-10-13-aa-newer", "2026-10-13-zz-older", "2026-09-23-add-email-notifications", "2026-08-19-add-user-auth"}
 	if !slices.Equal(got, want) {
 		t.Errorf("archive order = %v, want %v", got, want)
+	}
+}
+
+func TestConfigLoadingAndRefresh(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "openspec")
+	yml := filepath.Join(dir, "config.yml")
+	yaml := filepath.Join(dir, "config.yaml")
+	writeFile(t, yml, "fallback")
+	s := mustLoad(t, root)
+	if s.Config == nil || s.Config.Name != "config.yml" || s.Config.Content != "fallback" {
+		t.Fatalf("fallback: %+v", s.Config)
+	}
+	writeFile(t, yaml, "preferred")
+	s, err := Refresh(root, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(yaml)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Config == nil || s.Config.Name != "config.yaml" || s.Config.Content != "preferred" || !s.Config.ModTime.Equal(info.ModTime()) {
+		t.Fatalf("preferred: %+v", s.Config)
+	}
+	cached := s.files[yaml]
+	writeFile(t, filepath.Join(dir, "specs", "sample", "spec.md"), "# Sample")
+	s, err = Refresh(root, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.files[yaml] != cached {
+		t.Fatal("unchanged config was re-read")
+	}
+}
+
+func TestConfigNonRegular(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "openspec", "config.yaml")
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if s := mustLoad(t, root); s.Config != nil {
+		t.Fatalf("non-regular config: %+v", s.Config)
+	}
+}
+
+func TestConfigUnreadable(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("POSIX permissions are not enforced here")
+	}
+	root := t.TempDir()
+	path := filepath.Join(root, "openspec", "config.yaml")
+	writeFile(t, path, "secret")
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+	if s := mustLoad(t, root); s.Config != nil {
+		t.Fatalf("unreadable config: %+v", s.Config)
 	}
 }

@@ -93,8 +93,9 @@ func (m Model) helpLines() []string {
 		th.remSt.Render("✗ N") + th.muted.Render(" validation problems (click to open the Problems tab)   ") +
 		th.remSt.Render("✗") + th.muted.Render(" error   ") +
 		th.modSt.Render("!") + th.muted.Render(" warning")
+	legendConfig := "  " + th.muted.Render("Specs: project config appears first when present")
 	legend5 := "  " + th.remSt.Render("N conflicts / !N") + th.muted.Render(" overlapping changes (click to see both sources)")
-	for _, leg := range []string{legend1, legend2, legend3, legend4, legend5} {
+	for _, leg := range []string{legend1, legend2, legend3, legend4, legend5, legendConfig} {
 		if innerW > 4 && ansi.StringWidth(leg) > innerW {
 			wrapped := strings.Split(ansi.Wordwrap(leg, innerW-2, ""), "\n")
 			for i, wl := range wrapped {

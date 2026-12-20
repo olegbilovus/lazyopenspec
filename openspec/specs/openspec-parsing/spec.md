@@ -18,8 +18,9 @@ The system SHALL read the `openspec/` tree directly from disk without invoking t
 - **AND** loads all other readable specs and changes normally
 
 #### Scenario: Project configuration detection
-- **WHEN** `openspec/config.yaml` or legacy `openspec/project.md` exists
-- **THEN** the snapshot records the config path, preferring `config.yaml` over `project.md`
+- **WHEN** `openspec/config.yaml` or `openspec/config.yml` exists
+- **THEN** the snapshot records the config path, preferring `config.yaml` over `config.yml`
+- **AND** a legacy `openspec/project.md` alone is not recorded as the project config
 
 ### Requirement: Active and archived change discovery
 The system SHALL discover active changes from non-hidden subdirectories of `openspec/changes/` (excluding `archive`), sorted lexicographically by directory ID, and SHALL discover archived changes from non-hidden subdirectories of `openspec/changes/archive/`. For archived changes, the system SHALL split a leading `YYYY-MM-DD-` prefix into archive date and display name and sort entries newest-first by archive date, then most recent modification time, then ID.
@@ -76,3 +77,27 @@ The system SHALL discover main specs at `openspec/specs/**/spec.md` sorted by ca
 #### Scenario: Main spec with requirements and fenced examples
 - **WHEN** a main spec contains requirements and scenarios under `## Requirements` plus a fenced code block showing an example `### Requirement:`
 - **THEN** only the real requirements and scenarios outside fenced code blocks under `## Requirements` are counted
+
+### Requirement: Project config content loading
+The system SHALL load the content and modification time of the recorded project config file into the snapshot, reading it through the same stat-based change detection as other files so an unchanged file is not re-read. It SHALL NOT interpret or validate the content. An unreadable, vanished, or non-regular config SHALL be treated as absent without failing the load.
+
+#### Scenario: Config content is in the snapshot
+- **WHEN** `openspec/config.yaml` contains `schema: spec-driven`
+- **THEN** the snapshot's config content equals the file's text and its modification time equals the file's
+
+#### Scenario: Config edited between polls
+- **WHEN** the file's size or modification time changes between two polls
+- **THEN** the next snapshot contains the new content
+- **AND** an unchanged config is not re-read on a poll that touches other files
+
+#### Scenario: Config replaced by atomic rename
+- **WHEN** an editor saves the config by writing a temp file and renaming it over the original
+- **THEN** the next snapshot contains the new content
+
+#### Scenario: Both config extensions exist
+- **WHEN** `config.yaml` and `config.yml` both exist
+- **THEN** only `config.yaml` is loaded as the project config
+
+#### Scenario: Unreadable config
+- **WHEN** the config file cannot be read due to permissions
+- **THEN** the snapshot has no config and all changes and specs still load

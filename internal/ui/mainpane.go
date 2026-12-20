@@ -56,8 +56,8 @@ func (m Model) target() target {
 			return target{panel: p, change: cs[i], ok: true}
 		}
 	case panelSpecs:
-		if i < len(snapshot.Specs) {
-			return target{panel: p, spec: snapshot.Specs[i], ok: true}
+		if sp, ok := m.specAt(i); ok {
+			return target{panel: p, spec: sp, ok: true}
 		}
 	case panelArchive:
 		if i < len(snapshot.Archive) {
@@ -77,6 +77,9 @@ func (m Model) tabsFor(t target) []tab {
 		return nil
 	}
 	var tabs []tab
+	if t.panel == panelSpecs && t.spec.ID == spec.ConfigID {
+		return []tab{{key: t.spec.Title, label: t.spec.Title, path: t.spec.Path, mod: t.spec.ModTime, content: t.spec.Content}}
+	}
 	if t.panel == panelSpecs {
 		tabs = append([]tab{{key: "spec.md", label: "spec.md", path: t.spec.Path, mod: t.spec.ModTime, content: t.spec.Content}},
 			m.pendingDeltas(t.spec.ID)...)
@@ -182,6 +185,9 @@ func (m *Model) syncMain() tea.Cmd {
 		selectable = true
 	case m.diffMode:
 		content, rows, selectable, cmd = m.diffContent(tb, dirty, w)
+	case t.panel == panelSpecs && t.spec.ID == spec.ConfigID:
+		content, rows = renderYAML(tb.content, w, m.theme)
+		selectable = true
 	default:
 		content = m.renderer.render(tb.path, tb.mod, tb.content, w, m.theme.glamourStyle())
 		selectable = true
@@ -216,6 +222,9 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 			content, rows = renderGitLabDiff(diffx.Parse(u), headerPath, badge, w, m.theme)
 			selectable = true
 		}
+	} else if entry.event.Item == spec.ItemSpec && entry.event.ID == spec.ConfigID {
+		content, rows = renderYAML(ver.content, w, m.theme)
+		selectable = true
 	} else {
 		cachePath := fmt.Sprintf("act:%s:v%d", entry.key, ver.num)
 		content = m.renderer.render(cachePath, ver.time, ver.content, w, m.theme.glamourStyle())

@@ -113,7 +113,7 @@ func (m Model) count(p panelID) int {
 	case panelChanges:
 		return len(snapshot.Changes)
 	case panelSpecs:
-		return len(snapshot.Specs)
+		return len(snapshot.Specs) + boolInt(snapshot.Config != nil)
 	case panelArchive:
 		return len(snapshot.Archive)
 	case panelActivity:
@@ -131,7 +131,8 @@ func (m Model) idAt(p panelID, i int) string {
 	case panelChanges:
 		return m.changes()[i].ID
 	case panelSpecs:
-		return m.viewSnapshot().Specs[i].ID
+		sp, _ := m.specAt(i)
+		return sp.ID
 	case panelArchive:
 		return m.viewSnapshot().Archive[i].ID
 	case panelActivity:
@@ -173,4 +174,30 @@ func (m *Model) clampAll() {
 		m.cursors[p], m.offsets[p] = c, off
 		m.selected[p] = m.idAt(p, c)
 	}
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// specAt maps a list position to the config or a capability spec.
+func (m Model) specAt(i int) (spec.Spec, bool) {
+	s := m.viewSnapshot()
+	if s == nil || i < 0 {
+		return spec.Spec{}, false
+	}
+	if s.Config != nil {
+		if i == 0 {
+			c := s.Config
+			return spec.Spec{ID: spec.ConfigID, Path: c.Path, Title: c.Name, Content: c.Content, ModTime: c.ModTime}, true
+		}
+		i--
+	}
+	if i >= len(s.Specs) {
+		return spec.Spec{}, false
+	}
+	return s.Specs[i], true
 }

@@ -449,3 +449,52 @@ func TestActivityTotalDiffAndBadgeClick(t *testing.T) {
 		t.Errorf("expected Step diff v2 -> v3 on v3 delta spec, got:\n%s", vpText)
 	}
 }
+
+func TestConfigActivityAndFollow(t *testing.T) {
+	m := fixtureModel(t, 120, 40)
+	for _, a := range m.activity {
+		if a.event.ID == spec.ConfigID {
+			t.Fatal("config seeded at startup")
+		}
+	}
+	next := cloneSnapshot(m.snap)
+	c := *next.Config
+	c.Content += "\ncontext: edited\n"
+	c.ModTime = c.ModTime.Add(time.Second)
+	next.Config = &c
+	m.follow = true
+	m = step(t, m, loadedMsg{snap: next})
+	if m.selected[panelSpecs] != spec.ConfigID || m.lastList != panelSpecs {
+		t.Fatal("follow did not select config")
+	}
+	entry := m.activity[0]
+	if len(entry.versions) != 2 {
+		t.Fatalf("versions: %+v", entry.versions)
+	}
+	before, after, _, _ := m.activityDiffTexts(entry, 1)
+	if before != m.snap.Config.Content[:len(m.snap.Config.Content)-len("\ncontext: edited\n")] || after != c.Content {
+		t.Fatal("step diff did not use config versions")
+	}
+	m.diffTotal = true
+	totalBefore, totalAfter, _, _ := m.activityDiffTexts(entry, 1)
+	if totalBefore != before || totalAfter != after {
+		t.Fatal("total diff did not use config versions")
+	}
+	m = step(t, m, key("4"))
+	row := ansi.Strip(m.renderRow(panelActivity, 0, 80, true, true))
+	if strings.Count(row, "config.yaml") != 1 || !strings.Contains(row, "edited") {
+		t.Fatalf("activity config row should not repeat filename: %q", row)
+	}
+	m = step(t, m, key("enter"))
+	if m.focus != panelSpecs || m.selected[panelSpecs] != spec.ConfigID {
+		t.Fatal("enter did not jump to config")
+	}
+	removed := cloneSnapshot(next)
+	removed.Config = nil
+	m = step(t, m, loadedMsg{snap: removed})
+	m.focus = panelActivity
+	m.jumpTo(m.activity[0].event)
+	if m.focus != panelActivity {
+		t.Fatal("removed config moved focus")
+	}
+}

@@ -41,6 +41,12 @@ This document tracks all user-facing features, bug fixes, and infrastructure imp
 
 ---
 
+## Project Config Viewer
+
+- **Sticky config row in Specs (`[2]`):** The Specs list begins with the opened checkout’s `openspec/config.yaml` (or `openspec/config.yml`) when present, rendered with syntax-highlighted YAML and soft-wrapped long lines. Its read-only content, Git diff (`d`), external editor (`e`), and live Activity version history are available there; configs from linked worktrees are excluded and no validation markers are shown.
+
+---
+
 ## Validation Problems (`✗ N` chip, Problems tab)
 
 - **Live validation without the CLI:** Active changes and main specs are checked in-process on every reload, using only the files already read, so problems show up while agents are still writing. Archived changes are not validated.

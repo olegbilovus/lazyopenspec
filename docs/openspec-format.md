@@ -67,7 +67,7 @@ openspec/
 ```
 
 Optional extra dirs a viewer may see: `openspec/schemas/<name>/schema.yaml` (+ `templates/*.md`) for project-local workflow
-schemas; `openspec/config.yml` (alt extension); legacy `openspec/project.md`, `openspec/AGENTS.md`.
+schemas; `openspec/config.yml` (alt extension); legacy `openspec/project.md`, `openspec/AGENTS.md`. The viewer reads `config.yaml` in preference to `config.yml` and does not use `project.md` as configuration.
 
 ## 3. Per-change files
 

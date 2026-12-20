@@ -41,11 +41,20 @@ type activityRowID struct {
 }
 
 func activityFileKey(item spec.ItemKind, id, rel string) string {
+	if item == spec.ItemSpec && id == spec.ConfigID {
+		rel = ""
+	}
 	return fmt.Sprintf("file:%d:%s:%s", item, id, rel)
 }
 
 func snapshotFileContent(snap *spec.Snapshot, item spec.ItemKind, id, rel string) (string, time.Time, bool) {
 	if snap == nil || rel == "" {
+		return "", time.Time{}, false
+	}
+	if item == spec.ItemSpec && id == spec.ConfigID {
+		if c := snap.Config; c != nil {
+			return c.Content, c.ModTime, true
+		}
 		return "", time.Time{}, false
 	}
 	if item == spec.ItemSpec {
@@ -146,7 +155,7 @@ func (s *sessionState) recordActivity(prev, next *spec.Snapshot, events []spec.E
 	}
 
 	for _, e := range events {
-		if e.Rel != "" && e.Kind != spec.EventRemoved {
+		if e.Rel != "" && (e.Kind != spec.EventRemoved || e.Item == spec.ItemSpec && e.ID == spec.ConfigID) {
 			nextContent, _, hasNext := snapshotFileContent(next, e.Item, e.ID, e.Rel)
 			fk := activityFileKey(e.Item, e.ID, e.Rel)
 			idx := slices.IndexFunc(s.activity, func(a activityEntry) bool { return a.key == fk })
@@ -163,6 +172,8 @@ func (s *sessionState) recordActivity(prev, next *spec.Snapshot, events []spec.E
 						{num: 1, time: t0, content: prevContent, detail: "before edit"},
 						{num: 2, time: e.Time, content: nextContent, detail: e.Detail},
 					}
+				case hasPrev && !hasNext:
+					entry.versions = []fileVersion{{num: 1, time: prevMod, content: prevContent, detail: "before removal"}}
 				case hasNext:
 					entry.versions = []fileVersion{
 						{num: 1, time: e.Time, content: nextContent, detail: e.Detail},

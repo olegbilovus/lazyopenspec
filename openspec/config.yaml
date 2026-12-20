@@ -22,7 +22,7 @@ rules:
     - Specify user-visible behavior and contracts (CLI flags, parsing parity, keybindings, layout rules) rather than internal Go structs or styling helpers.
   tasks:
     - Include unit tests covering new parsing, diffing, or UI model behavior and a final verification task running `go test -race ./...`.
-    - Include a browser-based integration check for terminal UI changes when `ttyd` is available. Specify the scenario and visible result to verify.
+    - Include an integration check using `ttyd` and Playwright MCP for terminal UI changes when available. Specify the scenario and visible result to verify.
 
 operations:
   apply:
@@ -31,5 +31,5 @@ operations:
       - Keep parser behavior aligned with `docs/openspec-format.md` and fixture parity tests.
       - For terminal UI integration tests, check for `ttyd` and use it when available. Create temporary directories with fake OpenSpec artifacts and any Git branches or linked worktrees needed by the scenarios.
       - Set the browser viewport to HD (1280 × 720 CSS pixels) before opening the `ttyd` page so the terminal measures that size on startup. Verify the rendered layout and interactions at that size.
-      - Launch the built viewer directly through writable `ttyd` bound to the loopback interface. Open it in a browser and inspect the rendered UI while exercising the relevant keyboard and mouse controls. Modify the temporary fixtures to check live updates when applicable, then stop `ttyd` and remove the test directories.
+      - Launch the built viewer directly through writable `ttyd` bound to the loopback interface. Use Playwright MCP to open it and inspect the rendered UI while exercising the relevant keyboard and mouse controls. Modify the temporary fixtures to check live updates when applicable, then stop `ttyd` and remove the test directories. Report if Playwright MCP or `ttyd` is unavailable.
       - For color checks, scope `TERM=xterm-256color` and `COLORTERM=truecolor` to the `ttyd` launch and omit inherited `NO_COLOR` from that process environment.

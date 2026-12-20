@@ -145,6 +145,8 @@ func (m Model) renderMain(r rect, layout detailLayout) string {
 	case !t.ok:
 		title = "lazyopenspec"
 		header = []string{"", "", ""}
+	case t.panel == panelSpecs && t.spec.ID == spec.ConfigID:
+		title = m.theme.bold.Render(t.spec.Title)
 	case t.panel == panelSpecs:
 		title = "Spec " + m.theme.bold.Render(m.nativeID(t.spec.ID))
 	case t.change.Archived:

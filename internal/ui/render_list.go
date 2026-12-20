@@ -164,7 +164,17 @@ func (m Model) renderRow(p panelID, i, w int, sel, active bool) string {
 
 	case panelSpecs:
 		snapshot := m.viewSnapshot()
-		s := snapshot.Specs[i]
+		s, _ := m.specAt(i)
+		if s.ID == spec.ConfigID {
+			pt.put(m.freshStyle(s.ModTime), m.freshDot(s.ModTime))
+			mark := m.fileMark(s.Path)
+			markStyle := th.modSt
+			if mark == "+" {
+				markStyle = th.addSt
+			}
+			putLabeled(pt, w, 3, s.Title, nameSt, mark, markStyle, nil)
+			break
+		}
 		pt.put(m.freshStyle(s.ModTime), m.freshDot(s.ModTime))
 		right := m.problemSegments(snapshot.ProblemsFor(spec.SubjectSpec, s.ID))
 		if pending := len(m.pendingDeltas(s.ID)); pending > 0 {
@@ -219,6 +229,9 @@ func (m Model) renderRow(p panelID, i, w int, sel, active bool) string {
 		pt.put(st, icon+" ")
 		idW := clamp(w/3, 8, 24)
 		id := e.ID
+		if e.Item == spec.ItemSpec && id == spec.ConfigID {
+			id = e.Rel
+		}
 		if e.Item == spec.ItemArchive {
 			id = spec.ArchiveName(id)
 		}
