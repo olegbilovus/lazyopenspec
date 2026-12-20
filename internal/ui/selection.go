@@ -68,6 +68,10 @@ func (s selection) lineRange(lineIdx, lineW int) (c0, c1 int) {
 // chrome rows are never styled and each row's styled range starts no earlier
 // than its first selectable column.
 func applySelection(lines []string, rows []rowMeta, sel selection, st lipgloss.Style) string {
+	return applySelectionWithMethod(lines, rows, sel, st, ansi.WcWidth)
+}
+
+func applySelectionWithMethod(lines []string, rows []rowMeta, sel selection, st lipgloss.Style, wm ansi.Method) string {
 	if !sel.hasRange() || len(lines) == 0 {
 		return strings.Join(lines, "\n")
 	}
@@ -82,15 +86,15 @@ func applySelection(lines []string, rows []rowMeta, sel selection, st lipgloss.S
 			continue
 		}
 		line := lines[i]
-		lw := ansi.StringWidth(line)
+		lw := cellWidth(line, wm)
 		c0, c1 := sel.lineRange(i, lw)
 		c0 = max(c0, rm.start)
 		if c1 <= c0 {
 			continue
 		}
-		prefix := ansi.Cut(line, 0, c0)
-		mid := ansi.Strip(ansi.Cut(line, c0, c1))
-		suffix := ansi.Cut(line, c1, lw)
+		prefix := cutWidth(line, 0, c0, wm)
+		mid := ansi.Strip(cutWidth(line, c0, c1, wm))
+		suffix := cutWidth(line, c1, lw, wm)
 		out[i] = prefix + st.Render(mid) + suffix
 	}
 	return strings.Join(out, "\n")
@@ -102,6 +106,10 @@ func applySelection(lines []string, rows []rowMeta, sel selection, st lipgloss.S
 // first selectable column, and soft-wrap continuation rows are joined to the
 // row before them without a newline.
 func extractSelection(lines []string, rows []rowMeta, sel selection) string {
+	return extractSelectionWithMethod(lines, rows, sel, ansi.WcWidth)
+}
+
+func extractSelectionWithMethod(lines []string, rows []rowMeta, sel selection, wm ansi.Method) string {
 	if !sel.hasRange() || len(lines) == 0 {
 		return ""
 	}
@@ -119,7 +127,7 @@ func extractSelection(lines []string, rows []rowMeta, sel selection) string {
 			continue
 		}
 		plain := ansi.Strip(lines[i])
-		lw := ansi.StringWidth(plain)
+		lw := cellWidth(plain, wm)
 		c0, c1 := sel.lineRange(i, lw)
 		c0 = max(c0, rm.start)
 		if rm.start > 0 && c1 <= c0 {
@@ -128,7 +136,7 @@ func extractSelection(lines []string, rows []rowMeta, sel selection) string {
 		}
 		piece := ""
 		if c1 > c0 {
-			piece = ansi.Cut(plain, c0, c1)
+			piece = cutWidth(plain, c0, c1, wm)
 		}
 		if rm.cont && prev == i-1 && len(parts) > 0 {
 			parts[len(parts)-1] += piece

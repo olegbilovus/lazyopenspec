@@ -200,12 +200,21 @@ func (m *Model) renderProblems(t target, ps []spec.Problem, w int) string {
 	return strings.Join(lines, "\n")
 }
 
+func conflictSourceSuffix(source spec.ConflictSource) string {
+	suffix := ""
+	if source.Change != "" {
+		suffix = " / " + source.Change
+	}
+	return suffix + "  " + source.Action
+}
+
 func (m *Model) renderConflictSources(cs []spec.Conflict, w int, emit func(int, ...problemPart)) {
 	wrapped := func(idx int, indent, text string, style lipgloss.Style) {
 		for _, line := range strings.Split(ansi.Wrap(text, max(w-len(indent), 1), ""), "\n") {
 			emit(idx, problemPart{indent + line, style})
 		}
 	}
+	lineBudget := max(w-3, 1)
 	for i, c := range cs {
 		title := c.Capability
 		if c.Requirement != "" {
@@ -213,14 +222,21 @@ func (m *Model) renderConflictSources(cs []spec.Conflict, w int, emit func(int, 
 		}
 		wrapped(-1, " ", title, m.theme.bold)
 		wrapped(-1, " ", c.Message, m.theme.muted)
+		compact := false
+		for _, source := range c.Sources {
+			if ansi.StringWidth(m.sourceFullLabel(source)+conflictSourceSuffix(source)) > lineBudget {
+				compact = true
+				break
+			}
+		}
 		for j, source := range c.Sources {
 			idx := i*2 + j
 			m.problemFirst[idx] = len(m.problemRows)
-			label := m.sourceLabel(source, max(w-4, 1))
-			if source.Change != "" {
-				label += " / " + source.Change
+			label := m.sourceFullLabel(source)
+			if compact {
+				label = m.sourceLabel(source, 0)
 			}
-			wrapped(idx, "   ", label+"  "+source.Action, m.theme.bold)
+			wrapped(idx, "   ", label+conflictSourceSuffix(source), m.theme.bold)
 			wrapped(idx, "   ", m.sourceLocation(source), m.theme.muted)
 		}
 		emit(-1)

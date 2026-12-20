@@ -326,13 +326,17 @@ func (m Model) originLabel(id string, width int) string {
 	if m.repositoryView == nil {
 		return ""
 	}
-	var labels []string
+	var fullLabels, shortLabels []string
 	for _, origin := range m.repositoryView.origins[id] {
 		if s := m.sessionByID(origin.session); s != nil {
 			branch := s.branchLabel()
-			path := compactPath(s.display, max(width-ansi.StringWidth(branch)-1, 0))
-			labels = append(labels, strings.TrimSpace(branch+" "+path))
+			fullLabels = append(fullLabels, strings.TrimSpace(branch+" "+s.display))
+			shortLabels = append(shortLabels, strings.TrimSpace(branch+" "+filepath.Base(s.display)))
 		}
 	}
-	return strings.Join(labels, ", ")
+	full := strings.Join(fullLabels, ", ")
+	if ansi.StringWidth(full) <= width {
+		return full
+	}
+	return strings.Join(shortLabels, ", ")
 }

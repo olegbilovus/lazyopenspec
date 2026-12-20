@@ -6,6 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/rivo/uniseg"
 
 	"github.com/olegbilovus/lazyopenspec/internal/diffx"
 )
@@ -37,6 +38,10 @@ func rowAt(rows []rowMeta, i int) rowMeta {
 // (including the empty line after the final newline), so selection can skip
 // the chrome rows and the gutter/sign columns.
 func renderGitLabDiff(parsed diffx.ParsedDiff, headerPath, sourceBadge string, width int, th theme) (string, []rowMeta) {
+	return renderGitLabDiffWithMethod(parsed, headerPath, sourceBadge, width, th, ansi.WcWidth)
+}
+
+func renderGitLabDiffWithMethod(parsed diffx.ParsedDiff, headerPath, sourceBadge string, width int, th theme, wm ansi.Method) (string, []rowMeta) {
 	if width <= 0 {
 		return "", nil
 	}
@@ -83,7 +88,7 @@ func renderGitLabDiff(parsed diffx.ParsedDiff, headerPath, sourceBadge string, w
 			if spans == nil {
 				spans = []diffx.Span{{Text: l.Text}}
 			}
-			wrapped := wrapSpans(spans, contentW)
+			wrapped := wrapSpansWithMethod(spans, contentW, wm)
 			if len(wrapped) == 0 {
 				wrapped = [][]diffx.Span{{}}
 			}
@@ -120,12 +125,12 @@ func renderGitLabDiff(parsed diffx.ParsedDiff, headerPath, sourceBadge string, w
 						st = wordSt
 					}
 					sb.WriteString(st.Render(sp.Text))
-					used += ansi.StringWidth(sp.Text)
+					used += cellWidth(sp.Text, wm)
 				}
 				if pad := width - used; pad > 0 {
 					sb.WriteString(lineSt.Render(strings.Repeat(" ", pad)))
 				}
-				emit(ansi.Truncate(sb.String(), width, ""), rowMeta{start: gutterW + signW, cont: wIdx > 0})
+				emit(truncateWidth(sb.String(), width, "", wm), rowMeta{start: gutterW + signW, cont: wIdx > 0})
 			}
 		}
 	}
@@ -200,9 +205,9 @@ func pairWordDiffs(lines []diffx.Line) [][]diffx.Span {
 	return res
 }
 
-// wrapSpans wraps styled text spans into display rows of at most width cells,
-// expanding tabs to 4 spaces so terminal widths match cell math.
-func wrapSpans(spans []diffx.Span, width int) [][]diffx.Span {
+// wrapSpansWithMethod wraps styled text spans into display rows of at most
+// width cells, expanding tabs to 4 spaces so terminal widths match cell math.
+func wrapSpansWithMethod(spans []diffx.Span, width int, wm ansi.Method) [][]diffx.Span {
 	if width <= 0 {
 		return nil
 	}
@@ -223,11 +228,12 @@ func wrapSpans(spans []diffx.Span, width int) [][]diffx.Span {
 
 	for _, sp := range spans {
 		text := strings.ReplaceAll(sp.Text, "\t", "    ")
-		for _, r := range text {
-			rs := string(r)
-			rw := ansi.StringWidth(rs)
+		gr := uniseg.NewGraphemes(text)
+		for gr.Next() {
+			gs := gr.Str()
+			rw := cellWidth(gs, wm)
 			if rw <= 0 {
-				push(rs, sp.Changed)
+				push(gs, sp.Changed)
 				continue
 			}
 			if col+rw > width && col > 0 {
@@ -235,7 +241,7 @@ func wrapSpans(spans []diffx.Span, width int) [][]diffx.Span {
 				cur = nil
 				col = 0
 			}
-			push(rs, sp.Changed)
+			push(gs, sp.Changed)
 			col += rw
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -156,5 +157,85 @@ func TestConfigResponsiveAndHelp(t *testing.T) {
 	help := ansi.Strip(m.renderHelpOverlay(rect{x: 0, y: 0, w: 120, h: 60}))
 	if !strings.Contains(help, "project config appears first") {
 		t.Fatalf("missing config legend: %s", help)
+	}
+}
+
+func TestWideAndCompactStatusHeaderWithFollowAndUnread(t *testing.T) {
+	root := problemRepo(t)
+	snap, err := spec.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Add ready-to-archive and active changes so the stats segment is long.
+	for i := range 6 {
+		snap.Changes = append(snap.Changes, spec.Change{
+			ID:    fmt.Sprintf("change-%d", i),
+			Name:  fmt.Sprintf("change-%d", i),
+			Tasks: spec.TaskStats{Done: 2, Total: 2},
+		})
+	}
+	base := t.TempDir()
+	display := filepath.Join(base, "deep", "workspace", "project-alpha")
+	m := New(Options{
+		Follow: true,
+		Sessions: []SessionTarget{
+			{Root: root, Display: display},
+			{Root: filepath.Join(base, "wt-1"), Display: filepath.Join(base, "wt-1")},
+			{Root: filepath.Join(base, "wt-2"), Display: filepath.Join(base, "wt-2")},
+			{Root: filepath.Join(base, "other"), Display: filepath.Join(base, "other")},
+		},
+	})
+	m = step(t, m, tea.WindowSizeMsg{Width: 175, Height: 40})
+	m = step(t, m, loadedMsg{sessionID: m.sessions[0].id, snap: snap})
+	m.sessions[1].unreadCount = 1
+	m.conflictCount = 2
+	m.repositoryView = &repositoryView{snap: *snap, count: 3}
+	m.git = gitx.Status{
+		IsRepo: true,
+		Branch: "main",
+		Dirty: map[string]string{
+			"a": " M", "b": " M", "c": " M", "d": " M", "e": " M", "f": " M", "g": "??",
+		},
+	}
+	m.lastSeen = m.now.Add(-12 * time.Second)
+
+	header, x0, x1 := m.renderHeaderWithPill()
+	plain := ansi.Strip(header)
+	if w := ansi.StringWidth(header); w > 175 {
+		t.Fatalf("175-col header width = %d > 175: %q", w, plain)
+	}
+	for _, want := range []string{"lazyopenspec", "[1/4 · +1 new]", "2 conflicts", "✗ 1 error", "project-alpha", "3 worktrees", "main +7 uncommitted", "FOLLOW", "last edit", "│"} {
+		if !strings.Contains(plain, want) {
+			t.Errorf("175-col header %q missing %q", plain, want)
+		}
+	}
+	if strings.Index(plain, "FOLLOW") < strings.Index(plain, "main +7 uncommitted") ||
+		strings.Index(plain, "FOLLOW") < strings.Index(plain, "3 worktrees") {
+		t.Fatalf("FOLLOW scrambled before worktrees/branch at 175 cols: %q", plain)
+	}
+	if got := ansi.Strip(ansi.Cut(header, x0, x1)); got != "[1/4 · +1 new]" {
+		t.Fatalf("175-col pill hit [%d,%d) = %q in %q", x0, x1, got, plain)
+	}
+
+	// Narrower compact widths keep right-side status at the end (never ahead of worktrees/branch)
+	// and preserve exact clickable pill coordinates.
+	for _, width := range []int{110, 90, 60} {
+		m = step(t, m, tea.WindowSizeMsg{Width: width, Height: 20})
+		h, px0, px1 := m.renderHeaderWithPill()
+		p := ansi.Strip(h)
+		if w := ansi.StringWidth(h); w > width {
+			t.Errorf("%d-col header width = %d > %d: %q", width, w, width, p)
+		}
+		if fi, wi := strings.Index(p, "FOLLOW"), strings.Index(p, "worktree"); fi >= 0 && wi >= 0 && fi < wi {
+			t.Errorf("%d-col header placed FOLLOW before worktrees: %q", width, p)
+		}
+		if fi, bi := strings.Index(p, "FOLLOW"), strings.Index(p, "main"); fi >= 0 && bi >= 0 && fi < bi {
+			t.Errorf("%d-col header placed FOLLOW before branch: %q", width, p)
+		}
+		if px1 <= px0 {
+			t.Errorf("%d-col header lost clickable pill coordinates: [%d,%d) in %q", width, px0, px1, p)
+		} else if got := ansi.Strip(ansi.Cut(h, px0, px1)); !strings.HasPrefix(got, "[1/4") || !strings.HasSuffix(got, "]") {
+			t.Errorf("%d-col header pill hit [%d,%d) = %q in %q", width, px0, px1, got, p)
+		}
 	}
 }

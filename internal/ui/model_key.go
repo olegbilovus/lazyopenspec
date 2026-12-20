@@ -202,6 +202,12 @@ func (m *Model) scrollOrMove(delta int) {
 		return
 	}
 	m.cursors[m.focus] += delta
+	if m.focus < numLists && m.focus != panelActivity {
+		c := clamp(m.cursors[m.focus], 0, max(m.count(m.focus)-1, 0))
+		if id := m.idAt(m.focus, c); id != "" {
+			m.selected[m.focus] = id
+		}
+	}
 	m.clampAll()
 	if m.focus == panelActivity {
 		if m.cursors[panelActivity] < len(m.activityRows()) {

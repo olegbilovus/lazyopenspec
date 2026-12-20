@@ -7,6 +7,7 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/olegbilovus/lazyopenspec/internal/gitx"
 	"github.com/olegbilovus/lazyopenspec/internal/spec"
@@ -81,6 +82,7 @@ type Model struct {
 	theme           theme
 	themeName       string
 	isDark          bool
+	widthMethod     ansi.Method
 
 	width, height int
 	zoom          bool
@@ -249,6 +251,18 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 		for _, s := range m.sessions {
 			s.mainKey = "" // re-render markdown with the new polarity
 		}
+
+	case tea.ModeReportMsg:
+		if msg.Mode == ansi.ModeUnicodeCore &&
+			(msg.Value == ansi.ModeReset || msg.Value == ansi.ModeSet || msg.Value == ansi.ModePermanentlySet) &&
+			m.widthMethod != ansi.GraphemeWidth {
+			m.widthMethod = ansi.GraphemeWidth
+			for _, s := range m.sessions {
+				s.mainKey = ""
+			}
+			return m, nil, redrawAll
+		}
+		return m, nil, redrawNone
 
 	case pollMsg:
 		m.now = time.Time(msg)

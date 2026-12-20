@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/olegbilovus/lazyopenspec/internal/spec"
 )
@@ -118,7 +119,11 @@ func (m Model) changeHeader(c spec.Change, w int) []string {
 		summary = "(no proposal yet)"
 	}
 	line2 := " " + th.muted.Render(summary)
-	if origin := m.originLabel(c.ID, w-1); origin != "" {
+	originAvail := w - 1
+	if summary != "" {
+		originAvail -= ansi.StringWidth(summary) + 2
+	}
+	if origin := m.originLabel(c.ID, originAvail); origin != "" {
 		line2 = " " + th.muted.Render(origin+"  "+summary)
 	}
 	line3, _ := m.changeHeaderRow3(c, w)
@@ -186,7 +191,11 @@ func (m Model) specHeader(s spec.Spec, w int) []string {
 		purpose = "(no purpose)"
 	}
 	line2 := " " + th.muted.Render(purpose)
-	if origin := m.originLabel(s.ID, w-1); origin != "" {
+	originAvail := w - 1
+	if purpose != "" {
+		originAvail -= ansi.StringWidth(purpose) + 2
+	}
+	if origin := m.originLabel(s.ID, originAvail); origin != "" {
 		line2 = " " + th.muted.Render(origin+"  "+purpose)
 	}
 	line3, _ := m.specHeaderRow3(s, w)

@@ -23,7 +23,7 @@ func (m Model) selectableColumns(line int) []int {
 	col := 0
 	var cols []int
 	for gr.Next() {
-		width := gr.Width()
+		width := cellWidth(gr.Str(), m.widthMethod)
 		if width > 0 && col >= rowAt(m.docRows, line).start {
 			cols = append(cols, col)
 		}
@@ -55,7 +55,7 @@ func (m Model) keyboardRange(a, b docPos) selection {
 	gr := uniseg.NewGraphemes(plain)
 	col := 0
 	for gr.Next() {
-		w := gr.Width()
+		w := cellWidth(gr.Str(), m.widthMethod)
 		if col == end.col {
 			if s.head == end {
 				s.head.col += max(w-1, 0)

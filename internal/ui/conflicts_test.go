@@ -179,3 +179,67 @@ func TestSessionSwitcherWrapsFullPaths(t *testing.T) {
 		t.Fatal("clicking a wrapped line did not switch its worktree")
 	}
 }
+
+func TestConflictSourcesConsistentShortening(t *testing.T) {
+	base := t.TempDir()
+	mainDir := filepath.Join(base, "medium-parent-folder", "project-alpha")
+	linkedDir := filepath.Join(base, strings.Repeat("nested-worktree/", 5), "project-alpha-wt-conflict")
+
+	m := New(Options{Sessions: []SessionTarget{
+		{Root: mainDir, Display: mainDir},
+		{Root: linkedDir, Display: linkedDir},
+	}})
+	m = step(t, m, tea.WindowSizeMsg{Width: 140, Height: 40})
+	m = step(t, m, gitMsg{sessionID: m.id, worktrees: gitx.Worktrees{
+		Key: "fixture",
+		Roots: []gitx.Worktree{
+			{Root: mainDir, Branch: "main"},
+			{Root: linkedDir, Branch: "conflict"},
+		},
+	}})
+
+	cs := []spec.Conflict{{
+		Capability:  "payments",
+		Requirement: "Charge validation",
+		Message:     "Two changes edit the same scenario.",
+		Sources: [2]spec.ConflictSource{
+			{
+				Root:       mainDir,
+				Capability: "payments",
+				Change:     "wt-payments-overhaul",
+				File:       filepath.Join(mainDir, "openspec", "changes", "wt-payments-overhaul", "specs", "payments", "spec.md"),
+				Line:       12,
+				Action:     "modifies scenario",
+			},
+			{
+				Root:       linkedDir,
+				Capability: "payments",
+				Change:     "wt-payments-refunds",
+				File:       filepath.Join(linkedDir, "openspec", "changes", "wt-payments-refunds", "specs", "payments", "spec.md"),
+				Line:       15,
+				Action:     "modifies scenario",
+			},
+		},
+	}}
+
+	m.problemFirst = make([]int, 2)
+	var lines []string
+	m.renderConflictSources(cs, 96, func(idx int, parts ...problemPart) {
+		var sb strings.Builder
+		for _, pt := range parts {
+			sb.WriteString(pt.text)
+		}
+		lines = append(lines, sb.String())
+		m.problemRows = append(m.problemRows, idx)
+	})
+	rendered := strings.Join(lines, "\n")
+	if strings.Contains(rendered, "medium-parent-folder") || strings.Contains(rendered, "nested-worktree") {
+		t.Fatalf("renderConflictSources mixed or kept full paths instead of shortening consistently:\n%s", rendered)
+	}
+	if !strings.Contains(rendered, "main project-alpha / wt-payments-overhaul  modifies scenario") {
+		t.Fatalf("expected crisp single-line source for main worktree, got:\n%s", rendered)
+	}
+	if !strings.Contains(rendered, "conflict project-alpha-wt-conflict / wt-payments-refunds  modifies scenario") {
+		t.Fatalf("expected crisp single-line source for linked worktree, got:\n%s", rendered)
+	}
+}

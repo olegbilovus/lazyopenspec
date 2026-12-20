@@ -124,6 +124,9 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 		if row >= 0 && row < content.h {
 			if i := m.offsets[p] + row; i < m.count(p) {
 				m.cursors[p] = i
+				if p != panelActivity {
+					m.selected[p] = m.idAt(p, i)
+				}
 				item = true
 			}
 		}
@@ -181,7 +184,7 @@ func (m *Model) handleRelease(msg tea.MouseReleaseMsg) tea.Cmd {
 
 // selectedText returns the plain text the active selection would copy.
 func (m Model) selectedText() string {
-	return extractSelection(m.docLines, m.docRows, m.sel)
+	return extractSelectionWithMethod(m.docLines, m.docRows, m.sel, m.widthMethod)
 }
 
 func (m *Model) copySelection() tea.Cmd {
@@ -224,6 +227,6 @@ func (m *Model) refreshViewportSelection() {
 	if m.keySel.active && !m.keySel.anchored {
 		sel = m.keyboardRange(m.keySel.cursor, m.keySel.cursor)
 	}
-	m.vp.SetContent(applySelection(m.docLines, m.docRows, sel, m.theme.docSel))
+	m.vp.SetContent(applySelectionWithMethod(m.docLines, m.docRows, sel, m.theme.docSel, m.widthMethod))
 	m.vp.SetYOffset(yoff)
 }
