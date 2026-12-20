@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/olegbilovus/lazyopenspec/internal/gitx"
+	"github.com/olegbilovus/lazyopenspec/internal/spec"
 )
 
 func TestHeaderRow4TabClicksAndOverflow(t *testing.T) {
@@ -70,31 +71,87 @@ func TestHeaderRow4TabClicksAndOverflow(t *testing.T) {
 		})
 	}
 
-	t.Run("overflow arrows cycle hidden tabs", func(t *testing.T) {
-		// Select harden-session-security (4 artifacts: proposal, design, tasks, delta) on a narrow pane.
-		m := fixtureModel(t, 60, 25)
-		for range len(m.changes()) {
-			if m.target().change.ID == "harden-session-security" {
-				break
-			}
-			m = step(t, m, key("j"))
+	t.Run("overflow arrows jump directly to first hidden tab", func(t *testing.T) {
+		// Build a 6-tab change so multiple tabs fit on screen while others remain hidden behind ›.
+		m := fixtureModel(t, 76, 25)
+		next := cloneSnapshot(m.snap)
+		now := time.Now()
+		next.Changes[0].Artifacts = []spec.Artifact{
+			{Rel: "proposal.md", Path: "/tmp/proposal.md", Kind: spec.KindProposal, ModTime: now, Content: "# Proposal\n"},
+			{Rel: "design.md", Path: "/tmp/design.md", Kind: spec.KindDesign, ModTime: now, Content: "# Design\n"},
+			{Rel: "tasks.md", Path: "/tmp/tasks.md", Kind: spec.KindTasks, ModTime: now, Content: "# Tasks\n"},
+			{Rel: "specs/auth/spec.md", Path: "/tmp/auth.md", Kind: spec.KindDelta, ModTime: now, Content: "# Auth\n"},
+			{Rel: "specs/billing/spec.md", Path: "/tmp/billing.md", Kind: spec.KindDelta, ModTime: now, Content: "# Billing\n"},
+			{Rel: "specs/search/spec.md", Path: "/tmp/search.md", Kind: spec.KindDelta, ModTime: now, Content: "# Search\n"},
 		}
-		if m.target().change.ID != "harden-session-security" {
-			t.Fatal("could not select harden-session-security")
+		m = step(t, m, loadedMsg{snap: next})
+
+		tabs := m.tabsFor(m.target())
+		if len(tabs) < 6 {
+			t.Fatalf("expected >=6 tabs, got %d", len(tabs))
 		}
 		g := m.geometry()
 		w, _ := m.mainInner()
-		_, hits := m.tabBarLayout(m.target(), w)
-		rightIdx := slices.IndexFunc(hits, func(h headerHit) bool { return h.delta == 1 })
+
+		// Find a tab-bar width where lo == 0, hi >= 2 (so tabs[hi] != tabs[1]), and hi < len(tabs).
+		rendered, hits := m.tabBarLayout(m.target(), w)
+		plain := ansi.Strip(rendered)
+		rightIdx := strings.Index(plain, "›")
 		if rightIdx < 0 {
-			t.Fatalf("expected right overflow arrow on narrow pane (w=%d), hits=%+v", w, hits)
+			t.Fatalf("expected › overflow arrow on width %d: %q", w, plain)
 		}
-		curBefore, _ := m.currentTab(m.target())
-		rh := hits[rightIdx]
+		rightCol := ansi.StringWidth(plain[:rightIdx])
+		rightHitIdx := slices.IndexFunc(hits, func(h headerHit) bool { return rightCol >= h.x0 && rightCol < h.x1 })
+		if rightHitIdx < 0 {
+			t.Fatalf("missing hit for › at col %d in %+v", rightCol, hits)
+		}
+		// Number of visible tabs before › equals rightHitIdx (since lo == 0, no ‹ hit precedes them).
+		hi := rightHitIdx
+		if hi < 2 || hi >= len(tabs) {
+			t.Fatalf("test premise: expected 2 <= hi < %d, got hi=%d (bar=%q hits=%+v)", len(tabs), hi, plain, hits)
+		}
+		rh := hits[rightHitIdx]
+		if rh.tabKey != tabs[hi].key || rh.tabKey == tabs[1].key {
+			t.Fatalf("› hit targets %q, want first hidden right tab %q (not %q)", rh.tabKey, tabs[hi].key, tabs[1].key)
+		}
+
+		// Clicking › once jumps straight to tabs[hi] and shifts the visible window right (revealing ‹).
 		m = step(t, m, tea.MouseClickMsg{X: g.main.x + 1 + rh.x0, Y: g.main.y + 4, Button: tea.MouseLeft})
-		curAfter, _ := m.currentTab(m.target())
-		if curAfter.key == curBefore.key {
-			t.Errorf("clicking right overflow arrow did not cycle tab (stayed on %q)", curAfter.key)
+		curAfterRight, _ := m.currentTab(m.target())
+		if curAfterRight.key != tabs[hi].key {
+			t.Fatalf("clicking › activated %q, want %q", curAfterRight.key, tabs[hi].key)
+		}
+		renderedAfterRight, hitsAfterRight := m.tabBarLayout(m.target(), w)
+		plainAfterRight := ansi.Strip(renderedAfterRight)
+		if !strings.Contains(plainAfterRight, "‹") {
+			t.Fatalf("expected ‹ overflow arrow after shifting right, got %q", plainAfterRight)
+		}
+		if len(hitsAfterRight) < 2 {
+			t.Fatalf("expected hits after shifting right, got %+v", hitsAfterRight)
+		}
+		// Compute lo from the first visible tab hit (index 1, right after the ‹ hit at index 0).
+		lo := slices.IndexFunc(tabs, func(tb tab) bool { return tb.key == hitsAfterRight[1].tabKey })
+		if lo <= 0 {
+			t.Fatalf("expected lo > 0 after shifting right, got lo=%d (hits=%+v)", lo, hitsAfterRight)
+		}
+		lh := hitsAfterRight[0]
+		if lh.tabKey != tabs[lo-1].key {
+			t.Fatalf("‹ hit targets %q, want first hidden left tab %q", lh.tabKey, tabs[lo-1].key)
+		}
+
+		// Clicking ‹ once jumps straight to tabs[lo-1] and shifts the visible window left.
+		m = step(t, m, tea.MouseClickMsg{X: g.main.x + 1 + lh.x0, Y: g.main.y + 4, Button: tea.MouseLeft})
+		curAfterLeft, _ := m.currentTab(m.target())
+		if curAfterLeft.key != tabs[lo-1].key {
+			t.Fatalf("clicking ‹ activated %q, want %q", curAfterLeft.key, tabs[lo-1].key)
+		}
+
+		// Reset to tab 0 and verify mouse wheel scroll still steps one tab at a time (to tabs[1], not tabs[hi]).
+		m.tabs[m.target().key()] = tabs[0].key
+		m = step(t, m, tea.MouseWheelMsg{X: g.main.x + 5, Y: g.main.y + 4, Button: tea.MouseWheelDown})
+		curAfterWheel, _ := m.currentTab(m.target())
+		if curAfterWheel.key != tabs[1].key {
+			t.Errorf("wheel down from tab 0 activated %q, want %q (single-tab step)", curAfterWheel.key, tabs[1].key)
 		}
 	})
 }

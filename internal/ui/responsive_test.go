@@ -94,17 +94,23 @@ func TestCompactDetailClickTargets(t *testing.T) {
 
 	m = selectChange(t, fixtureModel(t, 60, 16), "harden-session-security")
 	d = m.geometry().detail()
-	_, hits = m.tabBarLayout(m.target(), d.viewport.w)
+	rendered, hits := m.tabBarLayout(m.target(), d.viewport.w)
+	plain := ansi.Strip(rendered)
+	rightIdx := strings.Index(plain, "›")
+	if rightIdx < 0 {
+		t.Fatal("test requires compact tab overflow")
+	}
+	rightCol := ansi.StringWidth(plain[:rightIdx])
 	for _, hit := range hits {
-		if hit.delta > 0 {
+		if rightCol >= hit.x0 && rightCol < hit.x1 {
 			m = step(t, m, tea.MouseClickMsg{X: d.viewport.x + hit.x0, Y: d.tabRow, Button: tea.MouseLeft})
-			if tab, _ := m.currentTab(m.target()); tab.key == "proposal.md" {
-				t.Fatal("compact overflow click did not advance to the next tab")
+			if tab, _ := m.currentTab(m.target()); tab.key != hit.tabKey {
+				t.Fatalf("compact overflow click activated %q, want %q", tab.key, hit.tabKey)
 			}
 			return
 		}
 	}
-	t.Fatal("test requires compact tab overflow")
+	t.Fatalf("missing hit for compact overflow arrow at col %d in %+v", rightCol, hits)
 }
 
 func TestResizeKeepsCurrentDiff(t *testing.T) {

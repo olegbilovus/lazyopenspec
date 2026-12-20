@@ -144,6 +144,39 @@ func TestKeyboardSelectionWrappedDiff(t *testing.T) {
 	}
 }
 
+func TestKeyboardSelectionWordWrappedDiff(t *testing.T) {
+	prose := "hello wonderful world today"
+	lines, rows := diffDoc("", prose+"\n", 28) // gutter 12 + sign 2 -> contentW 14
+	m := keyboardModel(t, lines)
+	m.docRows = rows
+	var copied []string
+	m.copyClipboard = func(s string) tea.Cmd { copied = append(copied, s); return nil }
+
+	// Full line via V -> Space -> arrows -> y copies exact unwrapped line with no padding.
+	m.startKeyboardSelection()
+	m.keyboardSelectionKey("space")
+	// Move across all visible characters of the 3 wrapped rows (5 + 9 + 11 = 25 chars, minus 1 starting char = 24 moves).
+	for range 24 {
+		m.keyboardSelectionKey("right")
+	}
+	m.handleKey(key("y"))
+	if len(copied) != 1 || copied[0] != prose {
+		t.Fatalf("word-wrapped full copy = %q, want %q", copied, prose)
+	}
+
+	// Partial selection starting mid-Row 0 and moving down to Row 1 keeps exact break space.
+	m.clearSelection()
+	m.startKeyboardSelection()
+	m.keyboardSelectionKey("right") // 'e'
+	m.keyboardSelectionKey("right") // 'l'
+	m.keyboardSelectionKey("space")
+	m.keyboardSelectionKey("down") // Row 1 col aligned at 'n'
+	m.handleKey(key("y"))
+	if len(copied) != 2 || copied[1] != "llo won" {
+		t.Fatalf("word-wrapped partial copy = %q, want %q", copied[1], "llo won")
+	}
+}
+
 func TestKeyboardSelectionArrowMessagesAndHelp(t *testing.T) {
 	m := noOpCopyModel(t, 60, 16)
 	m = step(t, m, key("0"))

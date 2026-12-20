@@ -14,7 +14,6 @@ import (
 type headerHit struct {
 	x0, x1          int
 	tabKey          string // direct tab key to select
-	delta           int    // -1 / +1 for overflow arrows ‹ / ›
 	cycleSpec       bool   // true for '✓ specs' chip: open first or cycle next delta tab
 	toggleDiffTotal bool   // true for right-aligned '[diff: ...]' badge in Activity diff mode
 }
@@ -251,7 +250,7 @@ func (m Model) tabBarLayout(t target, w int) (string, []headerHit) {
 	if len(parts) > 0 && maxW > 0 {
 		col := 1 // leading space
 		if lo > 0 {
-			hits = append(hits, headerHit{x0: 0, x1: min(col+2, maxW), delta: -1})
+			hits = append(hits, headerHit{x0: 0, x1: min(col+2, maxW), tabKey: tabs[lo-1].key})
 			col += 2 // "‹ "
 		}
 		for i := lo; i < hi; i++ {
@@ -269,7 +268,7 @@ func (m Model) tabBarLayout(t target, w int) (string, []headerHit) {
 			}
 		}
 		if hi < len(parts) && col < maxW {
-			hits = append(hits, headerHit{x0: col, x1: min(col+2, maxW), delta: 1})
+			hits = append(hits, headerHit{x0: col, x1: min(col+2, maxW), tabKey: tabs[hi].key})
 		}
 	}
 	if clickableDiffBadge && rightW > 1 {
@@ -389,8 +388,6 @@ func (m *Model) clickMainHeader(layout detailLayout, y, relX int) bool {
 			m.tabs[t.key()] = h.tabKey
 		case h.cycleSpec:
 			m.selectSpecDeltaTab(t)
-		case h.delta != 0:
-			m.cycleTab(h.delta)
 		}
 		return true
 	}
