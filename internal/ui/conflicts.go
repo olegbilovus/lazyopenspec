@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -80,37 +81,77 @@ func (m Model) conflictLabel(n int) string {
 	return m.theme.remSt.Render(plural(n, "conflict"))
 }
 
-func conflictMarkerText(n, w int) string {
-	if w < 44 {
-		return "!" + strconv.Itoa(n)
-	}
-	return plural(n, "conflict")
-}
-
-func (m Model) withConflictMarker(right segments, key string, w int) segments {
-	if n := len(m.conflictsByItem[key]); n > 0 {
-		mark := "  " + conflictMarkerText(n, w)
-		space := max(w-8-ansi.StringWidth(mark), 0)
-		var visible segments
-		for _, part := range right {
-			width := ansi.StringWidth(part.s)
-			if width > space {
-				break
-			}
-			visible = append(visible, part)
-			space -= width
+// listRowRight returns the right-aligned segments, git mark, mark style, and
+// [x0, x1) column span (relative to the row start) of the compact "!N" conflict
+// badge for row i of panelChanges or panelSpecs. Shared between renderRow and
+// clickListConflict so the rendered badge and click target stay aligned.
+func (m Model) listRowRight(p panelID, i, w int) (segments, string, lipgloss.Style, int, int) {
+	th := m.theme
+	var (
+		base   segments
+		key    string
+		mark   string
+		markSt lipgloss.Style
+	)
+	switch p {
+	case panelChanges:
+		c := m.changes()[i]
+		base = m.changeListRight(p, c, w)
+		key = targetKey(p, c.ID)
+		mark = m.fileSession(c.Dir).dirtyDirs[c.Dir]
+		markSt = th.modSt
+		if mark == "+" {
+			markSt = th.addSt
 		}
-		return append(visible, segment{m.theme.remSt, mark})
+	case panelSpecs:
+		snapshot := m.viewSnapshot()
+		s, ok := m.specAt(i)
+		if !ok || s.ID == spec.ConfigID {
+			return nil, "", lipgloss.Style{}, 0, 0
+		}
+		base = m.problemSegments(snapshot.ProblemsFor(spec.SubjectSpec, s.ID))
+		if pending := len(m.pendingDeltas(s.ID)); pending > 0 {
+			base = append(base, segment{th.modSt, fmt.Sprintf("Δ%d ", pending)})
+		}
+		base = append(base, segment{th.muted, fmt.Sprintf("%3d req", s.Requirements)})
+		key = targetKey(p, s.ID)
+		mark = m.fileMark(s.Path)
+		markSt = th.modSt
+	default:
+		return nil, "", lipgloss.Style{}, 0, 0
 	}
-	return right
+
+	n := len(m.conflictsByItem[key])
+	if n == 0 {
+		return base, mark, markSt, 0, 0
+	}
+	badge := "!" + strconv.Itoa(n)
+	right := append(segments{{th.remSt, badge + " "}}, base...)
+	markW := 0
+	if mark != "" {
+		markW = lipgloss.Width(mark) + 1
+	}
+	const used = 3
+	rightStart := max(w-right.Width(), used+2+markW)
+	x0 := rightStart
+	x1 := min(x0+ansi.StringWidth(badge), w)
+	if x1 <= x0 {
+		return right, mark, markSt, 0, 0
+	}
+	return right, mark, markSt, x0, x1
 }
 
 func (m *Model) clickListConflict(p panelID, r rect, x int) {
 	if p != panelChanges && p != panelSpecs {
 		return
 	}
-	t := m.target()
-	if n := len(m.conflictsByItem[t.key()]); n > 0 && x >= r.x+r.w-ansi.StringWidth(conflictMarkerText(n, r.w)) && x < r.x+r.w {
+	i := m.cursors[p]
+	if i < 0 || i >= m.count(p) {
+		return
+	}
+	_, _, _, x0, x1 := m.listRowRight(p, i, r.w)
+	if x1 > x0 && x >= r.x+x0 && x < r.x+x1 {
+		t := m.target()
 		m.tabs[t.key()] = problemsTabKey
 		m.setFocus(panelMain)
 	}
@@ -170,17 +211,36 @@ func (m *Model) openConflictSource(source spec.ConflictSource) bool {
 	return m.openConflictTab(current, source)
 }
 
+func conflictTabLabel(source spec.ConflictSource, srcLabel string) string {
+	switch {
+	case source.Deleted:
+		if source.Capability != "" {
+			return fmt.Sprintf("Deleted %s [%s]", source.Capability, srcLabel)
+		}
+		return fmt.Sprintf("Deleted spec [%s]", srcLabel)
+	case source.Change != "":
+		if source.Capability != "" {
+			return fmt.Sprintf("Δ %s [%s]", source.Capability, srcLabel)
+		}
+		return fmt.Sprintf("spec.md [%s]", srcLabel)
+	default:
+		if source.Capability != "" {
+			return fmt.Sprintf("%s/spec.md [%s]", source.Capability, srcLabel)
+		}
+		return fmt.Sprintf("spec.md [%s]", srcLabel)
+	}
+}
+
 func (m *Model) openConflictTab(previous target, source spec.ConflictSource) bool {
 	t := m.target()
 	if !t.ok {
 		t = previous
 	}
 	tb := tab{
-		key: "!source:" + source.File, label: "spec.md [" + m.sourceLabel(source, 0) + "]", path: source.File,
+		key: "!source:" + source.File, label: conflictTabLabel(source, m.sourceLabel(source, 0)), path: source.File,
 		deletion: source.Deleted, content: source.Before,
 	}
 	if source.Deleted {
-		tb.label = "Deleted spec [" + m.sourceLabel(source, 0) + "]"
 		tb.diffPath = m.sourceLocation(source)
 	} else if s := m.sessionForRoot(source.Root); s != nil && s.snap != nil {
 		var ok bool

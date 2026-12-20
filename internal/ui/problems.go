@@ -80,10 +80,11 @@ func (m Model) problemsTab(ps []spec.Problem, cs []spec.Conflict) tab {
 			fmt.Fprintf(&sb, "%s|%s|%s\n", m.sourceLabel(source, 0), m.sourceLocation(source), source.Action)
 		}
 	}
-	label := fmt.Sprintf("%s Problems %d", problemMarker(ps), len(ps))
+	marker := problemMarker(ps)
 	if len(cs) > 0 {
-		label = fmt.Sprintf("Problems (%d)", len(ps)+len(cs))
+		marker = "✗"
 	}
+	label := fmt.Sprintf("%s Problems %d", marker, len(ps)+len(cs))
 	return tab{
 		key:      problemsTabKey,
 		label:    label,
@@ -112,7 +113,7 @@ type problemPart struct {
 	st   lipgloss.Style
 }
 
-func (m *Model) renderProblems(t target, ps []spec.Problem, w int) string {
+func (m *Model) renderProblems(t target, ps []spec.Problem, w int, compact bool) string {
 	th := m.theme
 	cs := m.conflictsByItem[t.key()]
 	if key := t.key(); m.problemFor != key {
@@ -153,7 +154,7 @@ func (m *Model) renderProblems(t target, ps []spec.Problem, w int) string {
 	}
 
 	plain := lipgloss.NewStyle()
-	if len(cs) > 0 {
+	if len(cs) > 0 && !(compact && len(ps) == 0) {
 		emit(-1, problemPart{" " + plural(len(cs), "conflict"), th.remSt})
 		emit(-1)
 	}

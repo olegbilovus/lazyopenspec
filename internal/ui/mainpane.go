@@ -143,7 +143,8 @@ func (m Model) mainInner() (w, h int) {
 // changes. Scroll position is kept per target/tab so live edits to the file
 // being read don't yank the view back to the top.
 func (m *Model) syncMain() tea.Cmd {
-	viewport := m.mainViewportRect()
+	detail := m.detailLayout()
+	viewport := detail.viewport
 	w, vpH := viewport.w, viewport.h
 
 	if entry, verIdx, ok := m.currentActivityVersion(); ok {
@@ -160,7 +161,7 @@ func (m *Model) syncMain() tea.Cmd {
 	if snapshot != nil {
 		state = fmt.Sprint(snapshot.Exists)
 	}
-	contentKey := fmt.Sprintf("%s|%d|%s|%dx%d|%s|%t|%s|%d|%d", viewKey, tb.mod.UnixNano(), dirty, w, vpH, m.theme.name, m.theme.isDark, state, m.problemCursor, m.widthMethod)
+	contentKey := fmt.Sprintf("%s|%d|%s|%dx%d|%s|%t|%s|%d|%d|%t", viewKey, tb.mod.UnixNano(), dirty, w, vpH, m.theme.name, m.theme.isDark, state, m.problemCursor, m.widthMethod, detail.compact)
 	if contentKey == m.mainKey && tb.content == m.rawContent && m.vp.Width() == w && m.vp.Height() == vpH {
 		return nil
 	}
@@ -180,7 +181,7 @@ func (m *Model) syncMain() tea.Cmd {
 	case !hasTab:
 		content = m.theme.muted.Render("\n  No artifacts yet. Waiting for proposal.md…")
 	case tb.problems:
-		content = m.renderProblems(t, m.problemsFor(t), w)
+		content = m.renderProblems(t, m.problemsFor(t), w, detail.compact)
 	case tb.deletion:
 		path := tb.diffPath
 		u := diffx.Unified(path, "/dev/null", tb.content, "", 3)

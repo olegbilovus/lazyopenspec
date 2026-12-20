@@ -239,3 +239,72 @@ func TestWideAndCompactStatusHeaderWithFollowAndUnread(t *testing.T) {
 		}
 	}
 }
+
+func TestCompactProblemsDeduplicatesConflictSummaryAndResizesCleanly(t *testing.T) {
+	main, linked, _ := linkedConflictFixture(t)
+	m := uiConflictModel(t, fixtureConflictInputs(t, main, linked))
+	m = selectConflictChange(t, m, 0, "expire-early")
+
+	// Non-compact (140x44): Problems body includes top "1 conflict" summary line.
+	if m.detailLayout().compact {
+		t.Fatal("expected non-compact layout at 140x44")
+	}
+	fullDoc := ansi.Strip(strings.Join(m.docLines, "\n"))
+	if !strings.HasPrefix(strings.TrimSpace(fullDoc), "1 conflict") {
+		t.Fatalf("non-compact Problems body missing top conflict summary:\n%s", fullDoc)
+	}
+
+	// Resize to compact 60x16: compact header shows "1 conflict", body omits duplicate summary line.
+	m = step(t, m, tea.WindowSizeMsg{Width: 60, Height: 16})
+	d := m.detailLayout()
+	if !d.compact {
+		t.Fatal("expected compact layout at 60x16")
+	}
+	metaLine, _ := m.compactDetailMetadata(m.target(), d.viewport.w)
+	if !strings.Contains(ansi.Strip(metaLine), "1 conflict") {
+		t.Fatalf("compact metadata missing conflict count: %q", ansi.Strip(metaLine))
+	}
+	compactDoc := ansi.Strip(strings.Join(m.docLines, "\n"))
+	if strings.Contains(compactDoc, "1 conflict") {
+		t.Fatalf("compact conflict-only Problems body repeated summary line:\n%s", compactDoc)
+	}
+	if !strings.HasPrefix(strings.TrimSpace(compactDoc), "auth > Session expiry") {
+		t.Fatalf("compact Problems body should begin directly with conflict title:\n%s", compactDoc)
+	}
+
+	// Resize back to 140x44: contentKey includes compact, so "1 conflict" summary reappears.
+	m = step(t, m, tea.WindowSizeMsg{Width: 140, Height: 44})
+	if m.detailLayout().compact {
+		t.Fatal("expected non-compact layout after resizing back to 140x44")
+	}
+	restoredDoc := ansi.Strip(strings.Join(m.docLines, "\n"))
+	if !strings.HasPrefix(strings.TrimSpace(restoredDoc), "1 conflict") {
+		t.Fatalf("resizing out of compact did not restore conflict summary line:\n%s", restoredDoc)
+	}
+
+	// When both conflicts and validation problems exist in 60x16, keep the breakdown headers.
+	m = step(t, m, tea.WindowSizeMsg{Width: 60, Height: 16})
+	m.viewSnapshot().Problems = append(m.viewSnapshot().Problems, spec.Problem{
+		Level:   spec.LevelError,
+		Subject: spec.SubjectChange,
+		ID:      m.target().change.ID,
+		File:    "proposal.md",
+		Message: "broken",
+	})
+	m.mainKey = ""
+	m.syncMain()
+	mixedDoc := ansi.Strip(strings.Join(m.docLines, "\n"))
+	if !strings.Contains(mixedDoc, "1 conflict") || !strings.Contains(mixedDoc, "1 error, 0 warnings") {
+		t.Fatalf("compact Problems with both conflicts and validation problems should retain breakdown headers:\n%s", mixedDoc)
+	}
+
+	// Selecting the second source with keyboard navigation in compact 60x16 opens the linked checkout.
+	m.viewSnapshot().Problems = nil
+	m.mainKey = ""
+	m.syncMain()
+	m = step(t, m, key("j"))
+	m = step(t, m, key("enter"))
+	if tb, ok := m.currentTab(m.target()); !ok || !strings.HasPrefix(tb.path, linked) {
+		t.Fatalf("compact Problems keyboard open = %+v (ok=%v)", tb, ok)
+	}
+}

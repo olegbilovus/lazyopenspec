@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image/color"
+	"math"
 	"strings"
 	"testing"
 
@@ -164,6 +165,30 @@ func TestThemePickerFullDescriptionsOnWideTerminals(t *testing.T) {
 	for i, line := range strings.Split(m.View().Content, "\n") {
 		if w := cellWidth(line, m.widthMethod); w > 60 {
 			t.Errorf("60-col line %d width = %d > 60", i, w)
+		}
+	}
+}
+
+func relativeLuminance(c color.Color) float64 {
+	r, g, b, _ := c.RGBA()
+	lin := func(v uint32) float64 {
+		s := float64(v) / 65535.0
+		if s <= 0.03928 {
+			return s / 12.92
+		}
+		return math.Pow((s+0.055)/1.055, 2.4)
+	}
+	return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
+}
+
+func TestDarkThemeFreshnessContrast(t *testing.T) {
+	for _, spec := range builtinThemes {
+		p := spec.palette(true)
+		freshL := relativeLuminance(p.fresh)
+		warmL := relativeLuminance(p.warm)
+		if freshL <= warmL*2.0 || freshL-warmL < 0.20 {
+			t.Errorf("dark theme %q has insufficient fresh vs warm dot luminance separation: fresh=%.3f warm=%.3f (ratio=%.2f)",
+				spec.name, freshL, warmL, freshL/warmL)
 		}
 	}
 }

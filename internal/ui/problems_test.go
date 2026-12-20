@@ -367,10 +367,38 @@ func TestHelpLegendMentionsProblems(t *testing.T) {
 	if !strings.Contains(text, "Problems") || !strings.Contains(text, "validation problems") {
 		t.Errorf("help legend missing the problems entry:\n%s", text)
 	}
-	for _, hint := range []string{"N conflicts / !N", "deletion diff", "full directory paths"} {
+	for _, hint := range []string{"Conflicts:", "!N on rows", "N conflicts in headers", "! warning", "deletion diff", "full directory paths"} {
 		if !strings.Contains(text, hint) {
-			t.Errorf("help missing %q", hint)
+			t.Errorf("help missing %q:\n%s", hint, text)
 		}
+	}
+}
+
+func TestUnifiedProblemsTabLabels(t *testing.T) {
+	m := New(Options{Root: t.TempDir()})
+	errProb := spec.Problem{Level: spec.LevelError, Message: "missing scenario"}
+	warnProb := spec.Problem{Level: spec.LevelWarning, Message: "short purpose"}
+	conflict := spec.Conflict{Capability: "auth", Requirement: "Login", Message: "overlap"}
+
+	cases := []struct {
+		name string
+		ps   []spec.Problem
+		cs   []spec.Conflict
+		want string
+	}{
+		{"errors only", []spec.Problem{errProb, warnProb}, nil, "✗ Problems 2"},
+		{"warnings only", []spec.Problem{warnProb}, nil, "! Problems 1"},
+		{"conflicts only", nil, []spec.Conflict{conflict, conflict}, "✗ Problems 2"},
+		{"errors and conflicts", []spec.Problem{errProb, errProb, warnProb}, []spec.Conflict{conflict, conflict}, "✗ Problems 5"},
+		{"warnings and conflicts", []spec.Problem{warnProb}, []spec.Conflict{conflict}, "✗ Problems 2"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := m.problemsTab(tc.ps, tc.cs).label
+			if got != tc.want {
+				t.Errorf("problemsTab label = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

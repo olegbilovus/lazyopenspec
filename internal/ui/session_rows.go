@@ -24,11 +24,27 @@ func (m Model) sessionRows(w int) []sessionRow {
 	return rows
 }
 
+func (m Model) inWorktreeGroup(s *sessionState) bool {
+	if s == nil || s.group == "" {
+		return false
+	}
+	count := 0
+	for _, other := range m.sessions {
+		if other.group == s.group {
+			count++
+			if count > 1 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (m Model) renderSessionRow(i, w int) []string {
 	th := m.theme
 	s := m.sessions[i]
 	sel := i == m.sessionCursor
-	pt := &painter{bg: sel, th: th, w: w}
+	pt := &painter{bg: sel, th: th, w: w, wm: m.widthMethod}
 
 	cursor := " "
 	if sel {
@@ -67,7 +83,11 @@ func (m Model) renderSessionRow(i, w int) []string {
 	if s.snap == nil {
 		right = append(right, segment{th.subtle, "loading…"})
 	} else {
-		right = append(right, segment{th.muted, fmt.Sprintf("%d active", len(s.snap.Changes))})
+		countLabel := "active"
+		if m.inWorktreeGroup(s) {
+			countLabel = "local"
+		}
+		right = append(right, segment{th.muted, fmt.Sprintf("%d %s", len(s.snap.Changes), countLabel)})
 	}
 	if i == m.active {
 		right = append(right, segment{th.title, "  viewing"})
@@ -122,7 +142,7 @@ func (m Model) renderSessionRow(i, w int) []string {
 	if !inline {
 		indent := strings.Repeat(" ", min(2, max(w-2, 0)))
 		for _, line := range strings.Split(ansi.Hardwrap(pathStr, max(w-len(indent), 1), true), "\n") {
-			p := &painter{bg: sel, th: th, w: w}
+			p := &painter{bg: sel, th: th, w: w, wm: m.widthMethod}
 			p.put(th.muted, indent+line)
 			lines = append(lines, p.String())
 		}

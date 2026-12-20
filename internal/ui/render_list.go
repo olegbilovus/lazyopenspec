@@ -154,17 +154,24 @@ func (m Model) renderRow(p panelID, i, w int, sel, active bool) string {
 		if origin := m.fileSession(c.Dir).branchLabel(); p == panelChanges && m.repositoryView != nil && origin != "" {
 			label += " [" + origin + "]"
 		}
-		right := m.changeListRight(p, c, w)
-		right = m.withConflictMarker(right, targetKey(p, c.ID), w)
-		mark := m.fileSession(c.Dir).dirtyDirs[c.Dir]
-		markStyle := m.theme.modSt
-		if mark == "+" {
-			markStyle = m.theme.addSt
+		var (
+			right     segments
+			mark      string
+			markStyle lipgloss.Style
+		)
+		if p == panelChanges {
+			right, mark, markStyle, _, _ = m.listRowRight(p, i, w)
+		} else {
+			right = m.changeListRight(p, c, w)
+			mark = m.fileSession(c.Dir).dirtyDirs[c.Dir]
+			markStyle = m.theme.modSt
+			if mark == "+" {
+				markStyle = m.theme.addSt
+			}
 		}
 		putLabeled(pt, w, used, label, nameSt, mark, markStyle, right)
 
 	case panelSpecs:
-		snapshot := m.viewSnapshot()
 		s, _ := m.specAt(i)
 		if s.ID == spec.ConfigID {
 			pt.put(m.freshStyle(s.ModTime), m.freshDot(s.ModTime))
@@ -177,17 +184,12 @@ func (m Model) renderRow(p panelID, i, w int, sel, active bool) string {
 			break
 		}
 		pt.put(m.freshStyle(s.ModTime), m.freshDot(s.ModTime))
-		right := m.problemSegments(snapshot.ProblemsFor(spec.SubjectSpec, s.ID))
-		if pending := len(m.pendingDeltas(s.ID)); pending > 0 {
-			right = append(right, segment{th.modSt, fmt.Sprintf("Δ%d ", pending)})
-		}
-		right = append(right, segment{th.muted, fmt.Sprintf("%3d req", s.Requirements)})
-		right = m.withConflictMarker(right, targetKey(p, s.ID), w)
+		right, mark, markStyle, _, _ := m.listRowRight(p, i, w)
 		label := m.nativeID(s.ID)
 		if origin := m.fileSession(s.Path).branchLabel(); m.repositoryView != nil && origin != "" {
 			label += " [" + origin + "]"
 		}
-		putLabeled(pt, w, 3, label, nameSt, m.fileMark(s.Path), th.modSt, right)
+		putLabeled(pt, w, 3, label, nameSt, mark, markStyle, right)
 
 	case panelActivity:
 		row, ok := m.activityRowAt(i)
