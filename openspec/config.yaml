@@ -33,3 +33,4 @@ operations:
       - Set the browser viewport to HD (1280 × 720 CSS pixels) before opening the `ttyd` page so the terminal measures that size on startup. Verify the rendered layout and interactions at that size.
       - Launch the built viewer directly through writable `ttyd` bound to the loopback interface. Use Playwright MCP to open it and inspect the rendered UI while exercising the relevant keyboard and mouse controls. Modify the temporary fixtures to check live updates when applicable, then stop `ttyd` and remove the test directories. Report if Playwright MCP or `ttyd` is unavailable.
       - For color checks, scope `TERM=xterm-256color` and `COLORTERM=truecolor` to the `ttyd` launch and omit inherited `NO_COLOR` from that process environment.
+skillsScope: project
