@@ -199,6 +199,14 @@ func (m *Model) syncMain() tea.Cmd {
 		content = removeLinkMarkers(content, m.widthMethod)
 		selectable = true
 	}
+	if selectable && !m.diffMode && !tb.problems && !tb.deletion {
+		_, delta := deltaCapability(tb.key)
+		delta = delta || (t.panel == panelSpecs && strings.HasPrefix(tb.key, "Δ "))
+		mainSpec := t.panel == panelSpecs && t.spec.ID != spec.ConfigID && tb.key == "spec.md"
+		if delta || mainSpec {
+			content, rows = m.withOutline(content, tb.content, tb.path, tb.mod, w, delta)
+		}
+	}
 	m.installMainContent(content, rows, selectable)
 	return cmd
 }
@@ -239,6 +247,13 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 		content = removeLinkMarkers(content, m.widthMethod)
 		selectable = true
 	}
+	if !m.diffMode {
+		_, delta := deltaCapability(entry.event.Rel)
+		mainSpec := entry.event.Item == spec.ItemSpec && entry.event.ID != spec.ConfigID
+		if delta || mainSpec {
+			content, rows = m.withOutline(content, ver.content, fmt.Sprintf("act:%s:v%d", entry.key, ver.num), ver.time, w, delta)
+		}
+	}
 	m.installMainContent(content, rows, selectable)
 	return nil
 }
@@ -246,6 +261,14 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 // resetMainViewport saves the previous position before preparing the new view.
 func (m *Model) resetMainViewport(contentKey, viewKey, rawContent string, w, h int) {
 	m.docLinks, m.docSource = nil, ""
+	if m.viewKey != viewKey {
+		m.tocFocused = false
+		m.tocSelected = 0
+		m.tocPreviousRows, m.tocPreviousEntries, m.tocPreviousAnchors = 0, nil, nil
+	} else {
+		m.tocPreviousRows, m.tocPreviousEntries, m.tocPreviousAnchors = m.tocRows, m.tocEntries, m.tocAnchors
+	}
+	m.tocKey, m.tocEntries, m.tocAnchors, m.tocRows = "", nil, nil, 0
 	if m.viewKey != "" {
 		m.scroll[m.viewKey] = m.vp.YOffset()
 	}

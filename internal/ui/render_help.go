@@ -43,6 +43,7 @@ func (m Model) helpLines() []string {
 		{"g G", "top / bottom"},
 		{"enter / l", "focus main pane or jump from Activity"},
 		{"enter (Problems)", "open the selected source file or deletion diff"},
+		{"o", "focus spec table of contents; j/k move, enter opens or toggles, esc leaves"},
 		{"p", "open Problems for the selected change or spec"},
 		{"esc / h", "back to list (esc also clears selection/errors)"},
 		{"J K / ctrl+d ctrl+u", "scroll main pane by half a page"},

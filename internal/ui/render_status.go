@@ -227,6 +227,9 @@ func (m Model) renderFooter() string {
 	switch m.focus {
 	case panelMain:
 		hints = []string{hint("j/k", "scroll"), hint("[ ]", "tab"), hint("d", "diff")}
+		if m.tocKey != "" {
+			hints = append([]string{hint("o", "contents")}, hints...)
+		}
 		if m.docSelectable {
 			hints = append([]string{hint("V", "select")}, hints...)
 		}
@@ -267,18 +270,21 @@ func (m Model) renderFooter() string {
 			hints = append(hints, hint("s", "sort"))
 		}
 	}
+	if m.tocFocused {
+		hints = []string{hint("j/k", "move"), hint("enter", "open/toggle"), hint("esc", "leave")}
+	}
 	if m.filterEditing {
 		hints = []string{hint("enter", "keep"), hint("esc", "cancel")}
 	} else if m.focus < numLists {
 		hints = append([]string{hint("/", "filter"), hint("ctrl+f", "search")}, hints...)
-	} else if !m.keySel.active {
+	} else if !m.keySel.active && !m.tocFocused {
 		if m.onProblemsTab() {
 			hints = append(hints, hint("ctrl+f", "search"))
 		} else {
 			hints = append([]string{hint("ctrl+f", "search")}, hints...)
 		}
 	}
-	if !m.keySel.active && (m.focus == panelChanges || m.focus == panelSpecs || (m.focus == panelMain && !m.fromActivity && !m.onProblemsTab())) {
+	if !m.keySel.active && !m.tocFocused && (m.focus == panelChanges || m.focus == panelSpecs || (m.focus == panelMain && !m.fromActivity && !m.onProblemsTab())) {
 		t := m.target()
 		if t.ok && (t.panel == panelChanges || t.panel == panelSpecs) && len(m.problemsFor(t))+len(m.conflictsByItem[t.key()]) > 0 {
 			hints = append([]string{hint("p", "problems")}, hints...)

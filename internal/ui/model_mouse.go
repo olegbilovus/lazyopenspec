@@ -104,9 +104,20 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 			return
 		}
 		vp := detail.viewport
+		if vp.contains(mouse.X, mouse.Y) && m.tocKey != "" {
+			row := m.vp.YOffset() + mouse.Y - vp.y
+			if row < m.tocRows {
+				m.clickOutline(row)
+				return
+			}
+		}
 		if vp.contains(mouse.X, mouse.Y) && m.onProblemsTab() {
 			m.clickProblemRow(mouse.Y)
 			return
+		}
+		if vp.contains(mouse.X, mouse.Y) && m.tocFocused {
+			m.tocFocused = false
+			m.mainKey = ""
 		}
 		if vp.contains(mouse.X, mouse.Y) && m.docSelectable && len(m.docLines) > 0 {
 			pos := m.screenToDocPos(mouse.X, mouse.Y)
