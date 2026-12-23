@@ -49,6 +49,23 @@ func TestReconcileWorktreesKeepsArtifactOrigin(t *testing.T) {
 	}
 }
 
+func TestHistoricalWorktreeLinkUsesCapturedSource(t *testing.T) {
+	base := t.TempDir()
+	main, linked := filepath.Join(base, "main"), filepath.Join(base, "linked")
+	source := filepath.Join(linked, "openspec", "changes", "draft", "proposal.md")
+	s := newSessionState(2, SessionTarget{Root: linked}, false, time.Now())
+	s.seedActiveChanges(&spec.Snapshot{Changes: []spec.Change{{ID: "draft", Artifacts: []spec.Artifact{{Path: source, Rel: "proposal.md", Content: "[link](../../../target.md)"}}}}})
+	if len(s.activity) != 1 || s.activity[0].source != source {
+		t.Fatalf("activity lost source: %#v", s.activity)
+	}
+	m := New(Options{Root: main})
+	m.sessionState = s
+	m.syncMainActivity(s.activity[0], 0, 100, 20)
+	if m.docSource != source {
+		t.Fatalf("historical source = %q, want %q", m.docSource, source)
+	}
+}
+
 func TestReconcileWorktreesDeduplicatesExplicitSessions(t *testing.T) {
 	m, primary, linked := multiSessionModel(t, 120, 40, false)
 	linkedID := m.sessions[1].id

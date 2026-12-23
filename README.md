@@ -159,6 +159,7 @@ For keyboard selection, press `V` in a Markdown or diff preview, move to the sta
 **Mouse:**
 - **Left-click** selects panels/rows, switches file/delta tabs or jumps directly to hidden tabs via `‹`/`›` overflow arrows, jumps via header status chips (`✓ proposal`, `✓ specs`, `✗ N` / `! N`, `N conflicts`, etc.), list `!N` conflict badges, and `Δ pending:` links, toggles Activity `[diff: ...]`, or opens the Session Switcher via the header `[active/total]` badge.
 - **Left-click & drag** inside the main pane viewport highlights and auto-copies plain text (`esc` clears the selection). In diff views, both mouse drag and `V` keyboard selection copy only the code text (omitting line numbers, diff signs, and chrome rows, and rejoining soft-wrapped lines cleanly).
+- **Ctrl+left-click** a Markdown link to open a local file in the configured editor or an HTTP(S) link in the default browser. Terminal support for mouse modifiers varies. The browser runs on the machine hosting the viewer, which may be remote over SSH or ttyd.
 - **Mouse wheel** scrolls the pane under the pointer, or cycles tabs when hovering the tab bar.
 
 ## How it works

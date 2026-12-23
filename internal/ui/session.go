@@ -78,8 +78,10 @@ type sessionState struct {
 	rawContent    string            // raw tab content last rendered into vp
 	docLines      []string          // unhighlighted rendered lines currently in vp
 	docRows       []rowMeta         // per-line selection metadata for docLines; nil unless vp shows a rendered diff
-	docSelectable bool              // whether vp currently shows selectable doc content
-	sel           selection         // active mouse drag selection in vp
+	docLinks      []linkSpan
+	docSource     string
+	docSelectable bool      // whether vp currently shows selectable doc content
+	sel           selection // active mouse drag selection in vp
 	keySel        keyboardSelection
 	diffs         map[string]diffMsg
 	diffReq       map[string]bool

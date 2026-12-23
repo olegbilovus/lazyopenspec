@@ -25,6 +25,7 @@ type fileVersion struct {
 type activityEntry struct {
 	key      string
 	event    spec.Event
+	source   string
 	versions []fileVersion
 }
 
@@ -113,8 +114,9 @@ func (s *sessionState) seedActiveChanges(snap *spec.Snapshot) {
 			Detail: it.art.Rel,
 		}
 		s.activity = append(s.activity, activityEntry{
-			key:   activityFileKey(spec.ItemChange, it.changeID, it.art.Rel),
-			event: ev,
+			key:    activityFileKey(spec.ItemChange, it.changeID, it.art.Rel),
+			event:  ev,
+			source: it.art.Path,
 			versions: []fileVersion{
 				{num: 1, time: it.art.ModTime, content: it.art.Content, detail: "initial"},
 			},
@@ -135,6 +137,7 @@ func (s *sessionState) recordActivity(prev, next *spec.Snapshot, events []spec.E
 					oldKey := s.activity[i].key
 					ev.Item = spec.ItemArchive
 					ev.ID = e.ID
+					s.activity[i].source = activitySourcePath(s.root, *ev)
 					if ev.Rel != "" {
 						newKey := activityFileKey(spec.ItemArchive, e.ID, ev.Rel)
 						s.activity[i].key = newKey
@@ -160,7 +163,7 @@ func (s *sessionState) recordActivity(prev, next *spec.Snapshot, events []spec.E
 			fk := activityFileKey(e.Item, e.ID, e.Rel)
 			idx := slices.IndexFunc(s.activity, func(a activityEntry) bool { return a.key == fk })
 			if idx < 0 {
-				entry := activityEntry{key: fk, event: e}
+				entry := activityEntry{key: fk, event: e, source: activitySourcePath(s.root, e)}
 				prevContent, prevMod, hasPrev := snapshotFileContent(prev, e.Item, e.ID, e.Rel)
 				switch {
 				case hasPrev && hasNext && prevContent != nextContent:
@@ -183,6 +186,7 @@ func (s *sessionState) recordActivity(prev, next *spec.Snapshot, events []spec.E
 			} else {
 				entry := s.activity[idx]
 				entry.event = e
+				entry.source = activitySourcePath(s.root, e)
 				if hasNext {
 					n := len(entry.versions)
 					if n == 0 {
