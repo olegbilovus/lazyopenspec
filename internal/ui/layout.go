@@ -23,12 +23,17 @@ type geometry struct {
 	main         rect
 	portrait     bool // side panels stacked above the main pane
 	compactLists bool
+	filterHeader bool
 	activeList   panelID
 }
 
 func (g geometry) listContent(p panelID) rect {
 	r := g.panels[p]
 	if g.compactLists {
+		if g.filterHeader && p == g.activeList && r.h > 0 {
+			r.y++
+			r.h--
+		}
 		return r
 	}
 	return rect{r.x + 1, r.y + 1, max(r.w-2, 0), max(r.h-2, 0)}
@@ -104,6 +109,7 @@ func (m Model) geometry() geometry {
 				active = panelActivity
 			}
 			g.activeList = active
+			g.filterHeader = m.filters[active] != "" || m.filterEditing && m.focus == active
 			g.panels[active] = rect{side.x, side.y + 1, side.w, side.h - 1}
 		}
 		return g

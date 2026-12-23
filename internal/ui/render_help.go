@@ -36,6 +36,8 @@ func (m Model) helpLines() []string {
 	innerW := max(m.helpModalWidth()-2, 1)
 	rows := [][2]string{
 		{"tab / shift+tab", "cycle panels"},
+		{"/", "filter the focused list; enter keeps, esc cancels"},
+		{"ctrl+f", "search rendered repository content; arrows select, enter opens"},
 		{"1 2 3 4 / 0", "jump to Changes, Specs, Archive, Activity / main"},
 		{"j k / up down", "move selection, or scroll when main is focused"},
 		{"g G", "top / bottom"},

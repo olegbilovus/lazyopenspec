@@ -243,7 +243,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 	var cmds []tea.Cmd
+	// Row metadata can change on any update (including Git and activity events).
+	m.filterCache = [numLists]filterIndexCache{}
 	wasLoading, oldNotice, oldMainKey := m.loading, m.copyNotice, m.mainKey
+	oldSessionID := m.id
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		if m.width != msg.Width || m.height != msg.Height {
@@ -321,6 +324,9 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 			}
 			if !s.loadFailed && changed {
 				cmds = append(cmds, m.applySnapshotFor(s, msg.snap)...)
+				if (s == m.sessionState || s.group != "" && s.group == m.group) && m.search.input.Value() != "" {
+					cmds = append(cmds, m.runSearch())
+				}
 			}
 			if s.reloadPending {
 				s.reloadPending = false
@@ -342,6 +348,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 		if s := m.sessionByID(msg.sessionID); s != nil {
 			branch := s.branchLabel()
 			s.setGitStatus(msg.status)
+			s.filterCache = [numLists]filterIndexCache{}
 			s.gitBusy = false
 			if msg.worktrees.Key != "" {
 				cmds = append(cmds, m.reconcileWorktrees(msg.worktrees)...)
@@ -351,6 +358,31 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 			if s.gitAgain {
 				s.gitAgain = false
 				cmds = append(cmds, m.refreshGitFor(s))
+			}
+		}
+
+	case searchResultsMsg:
+		if s := m.sessionByID(msg.sessionID); s != nil && s.search.generation == msg.generation {
+			s.search.busy = false
+			previous := searchResult{}
+			if s.search.cursor < len(s.search.results) {
+				previous = s.search.results[s.search.cursor]
+			}
+			if s.search.highlight != nil {
+				var replacement *searchResult
+				if i := nearestSearchResult(msg.results, *s.search.highlight); i >= 0 {
+					replacement = &msg.results[i]
+				}
+				s.search.highlight = replacement
+				if s == m.sessionState {
+					m.mainKey = ""
+				}
+			}
+			s.search.cache = msg.cache
+			s.search.results = msg.results
+			s.search.cursor = clamp(s.search.cursor, 0, max(len(msg.results)-1, 0))
+			if i := nearestSearchResult(msg.results, previous); i >= 0 {
+				s.search.cursor = i
 			}
 		}
 
@@ -405,6 +437,9 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 		}
 	}
 
+	if m.id != oldSessionID && m.search.input.Value() != "" {
+		cmds = append(cmds, m.runSearch())
+	}
 	cmds = append(cmds, m.analyzeConflicts(), m.syncMain())
 	if _, poll := msg.(pollMsg); poll && wasLoading == m.loading && oldNotice == m.copyNotice && oldMainKey == m.mainKey {
 		return m, tea.Batch(cmds...), redrawClock
