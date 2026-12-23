@@ -40,7 +40,7 @@ The viewer SHALL display dirty markers on list rows and file tabs for uncommitte
 - **THEN** the change row displays `M` while the individual tabs reflect each file's own status
 
 ### Requirement: Working-tree diff view against HEAD
-When viewing an item from Specs, Changes, or Archive, pressing `d` SHALL toggle diff mode (`[diff vs HEAD]`) in the main pane for the active file tab. The viewer SHALL display `git diff HEAD` output rendered in GitLab MR style (header bar with stats, dual line numbers, tinted red/green row backgrounds, and inline word-level highlights), diff untracked files (or repos with no commits) against `/dev/null`, and retain the previous diff while a refreshed diff loads.
+When viewing an item from Specs, Changes, or Archive, pressing `d` SHALL toggle diff mode (`[diff vs HEAD]`) in the main pane for the active file tab. The viewer SHALL display `git diff HEAD` output using the [main pane diff rendering rules](../tui-document-viewing/spec.md), diff untracked files (or repos with no commits) against `/dev/null`, and retain the previous diff while a refreshed diff loads.
 
 #### Scenario: Diffing a modified tracked artifact
 - **WHEN** the user presses `d` while viewing a modified tracked `proposal.md` from Changes or Specs

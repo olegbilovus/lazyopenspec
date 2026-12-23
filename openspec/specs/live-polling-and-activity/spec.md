@@ -1,7 +1,7 @@
 # live-polling-and-activity Specification
 
 ## Purpose
-Covers stat-based change detection in `openspec/`, diffing consecutive snapshots into a live activity feed, freshness indicators, and preserving user selection during live updates.
+Defines live change detection, the Activity feed and its version history, and how users preview, diff, and follow edits.
 
 ## Requirements
 
@@ -129,3 +129,61 @@ The viewer SHALL record a created, edited, or removed project config as Activity
 #### Scenario: Follow mode
 - **WHEN** follow mode is on and the config is edited
 - **THEN** the selection moves to the config row in the Specs list
+
+### Requirement: Preview and open Activity entries
+Activity SHALL preview the selected entry while retaining focus. Selecting a file row SHALL preview its latest capture and expand timestamped versions from `vN` to `v1`. Selecting a child SHALL preview that capture with its version indicator. Past entries and captures SHALL resolve to the archived artifact after archiving, or to the main spec when the delta is absent. `enter`, `l`, and `right` SHALL focus the target panel, leaving focus in Activity if the target is gone.
+
+#### Scenario: Peeking and jumping from Activity
+- **WHEN** the user selects an activity event for `specs/auth/spec.md` in Activity
+- **THEN** the main pane previews that artifact while focus stays on Activity
+- **AND** pressing `enter` moves focus to the Changes panel with that change selected
+
+#### Scenario: Peeking and jumping to a prior event after the change is archived
+- **WHEN** an active change has earlier Activity entries (such as `tasks.md` or `specs/auth/spec.md`) and is subsequently archived
+- **THEN** selecting one of those earlier entries previews the archived change in the main pane with that artifact tab open
+- **AND** pressing `enter` moves focus to the Archive panel with the archived change selected
+
+#### Scenario: Fallback to main spec when delta artifact is absent from Changes and Archive
+- **WHEN** an Activity entry references a delta spec `specs/auth/spec.md` whose change or archived delta artifact is no longer present, while `openspec/specs/auth/spec.md` exists
+- **THEN** selecting that entry previews `auth` in Specs and pressing `enter` jumps focus to the Specs panel
+
+#### Scenario: Jumping on an entry whose target was removed
+- **WHEN** an Activity entry references a removed change or spec that exists in neither Changes, Archive, nor Specs and the user presses `enter`
+- **THEN** focus remains in the Activity panel instead of jumping to an unrelated list
+
+#### Scenario: Selecting an Activity file expands its versions
+- **WHEN** `tasks.md` has 3 captured versions in Activity and the user selects or clicks its Activity row
+- **THEN** the main pane shows `v3` (latest)
+- **AND** child rows for `v3`, `v2`, and `v1` expand underneath it in the Activity list
+
+#### Scenario: Viewing an older version from the expanded Activity list
+- **WHEN** the user moves to or clicks `v2` under an expanded Activity file entry
+- **THEN** the main pane renders the captured `v2` content and indicates `[v2 of 3]`
+
+### Requirement: Activity version diff mode
+In Activity, `d` SHALL toggle in-memory version diff mode (Step default: `v(K-1) → vK`), and `D` (or clicking the tab-bar `[diff: ...]` badge) SHALL toggle Step vs Total mode (enabling diff in Total mode if diff was off). In Total mode, regular files SHALL diff `v1` (oldest retained) to `vK`, while delta specs targeting an existing main spec SHALL project `vK` onto that main spec without deleting untouched requirements; `v1` of other files SHALL diff against empty content.
+
+#### Scenario: Diffing the latest version against the previous version
+- **WHEN** `proposal.md` has captured versions `v1`, `v2`, and `v3` and the user presses `d` on the Activity entry or `v3`
+- **THEN** the main pane renders the Step diff from `v2` to `v3` without requiring git
+
+#### Scenario: Toggling Total session diff on a multi-version file
+- **WHEN** `proposal.md` has captured versions `v1`, `v2`, and `v3` and the user presses `D` on `v3` (or clicks the `[diff: ...]` badge while diffing)
+- **THEN** the main pane renders the cumulative diff from `v1` to `v3`
+- **AND** pressing `D` again switches back to the Step diff `v2` to `v3`
+
+#### Scenario: Diffing v1 of a delta spec against an existing main spec
+- **WHEN** a change creates `specs/user-auth/spec.md` (`v1`) containing an `ADDED` or `MODIFIED` requirement while `openspec/specs/user-auth/spec.md` has other untouched requirements, and the user presses `d` on that Activity entry
+- **THEN** the main pane diffs the existing main spec against the projected spec with the delta applied
+- **AND** untouched requirements in the main spec are not shown as deleted
+
+#### Scenario: Toggling Total diff on a multi-version delta spec projects latest version onto main spec
+- **WHEN** a delta spec `specs/user-auth/spec.md` has captured versions `v1`, `v2`, and `v3` targeting existing `openspec/specs/user-auth/spec.md`, and the user presses `D` on `v3`
+- **THEN** the main pane projects `v3` onto `openspec/specs/user-auth/spec.md` and diffs against it without marking untouched requirements as deleted
+
+### Requirement: Follow mode
+When follow mode is enabled (via `--follow` or toggled with `f`/`F`), the header SHALL show `FOLLOW` and each incoming snapshot containing events SHALL move the selection and active tab to the most recent event's item and artifact. Follow mode SHALL preserve main pane focus if the user is already focused on the main pane.
+
+#### Scenario: Agent edits an artifact while follow mode is active
+- **WHEN** follow mode is enabled and an agent edits `tasks.md` in a different change
+- **THEN** the viewer selects that change in the Changes panel and opens its `tasks.md` tab in the main pane
