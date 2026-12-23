@@ -141,11 +141,47 @@ func (m Model) renderSessionRow(i, w int) []string {
 	lines := []string{pt.String()}
 	if !inline {
 		indent := strings.Repeat(" ", min(2, max(w-2, 0)))
-		for _, line := range strings.Split(ansi.Hardwrap(pathStr, max(w-len(indent), 1), true), "\n") {
+		for _, line := range wrapSessionPath(pathStr, max(w-len(indent), 1), m.widthMethod) {
 			p := &painter{bg: sel, th: th, w: w, wm: m.widthMethod}
 			p.put(th.muted, indent+line)
 			lines = append(lines, p.String())
 		}
 	}
 	return lines
+}
+
+// wrapSessionPath keeps directory components together when they fit on a row.
+// Separators remain in the output, so joining the rows reconstructs the path.
+func wrapSessionPath(path string, width int, wm ansi.Method) []string {
+	var rows []string
+	for len(path) > 0 {
+		end, separator := 0, 0
+		cells := 0
+		for end < len(path) {
+			cluster, size := ansi.FirstGraphemeCluster(path[end:], wm)
+			if cells+size > width && end > 0 {
+				break
+			}
+			cells += size
+			end += len(cluster)
+			if cluster == "/" || cluster == "\\" {
+				separator = end
+			}
+			if cells >= width {
+				break
+			}
+		}
+		if end < len(path) && separator > 0 {
+			component := path[separator:]
+			if next := strings.IndexAny(component, `/\`); next >= 0 {
+				component = component[:next]
+			}
+			if strings.Trim(path[:separator], `/\`) != "" && cellWidth(component, wm) <= width {
+				end = separator
+			}
+		}
+		rows = append(rows, path[:end])
+		path = path[end:]
+	}
+	return rows
 }

@@ -98,7 +98,7 @@ The viewer SHALL show distinct conflicts in the header (`N conflicts`) and mark 
 - **THEN** the corresponding conflict entry and counts update on the next successful refresh
 
 ### Requirement: Worktree directory path display
-The combined view SHALL show the last directory name when the full directory path will not fit. The Session Switcher opened with `x` SHALL show each worktree's full directory path, wrapping it onto additional lines as needed and allowing the user to reach every line in a short terminal.
+The combined view SHALL show the last directory name when the full directory path will not fit. The Session Switcher opened with `x` SHALL show each worktree's full directory path, wrapping it onto additional lines as needed, preferring directory separator boundaries when a component fits, and allowing the user to reach every line in a short terminal.
 
 #### Scenario: Long path in the combined view
 - **WHEN** the path to a worktree exceeds the available width in the combined view
@@ -108,6 +108,11 @@ The combined view SHALL show the last directory name when the full directory pat
 - **WHEN** the user presses `x` and a worktree path exceeds the width of the switcher
 - **THEN** the full path wraps without elision and all its lines remain accessible
 - **AND** selecting the row opens the associated worktree
+
+#### Scenario: Wrapping at directory boundaries
+- **WHEN** a switcher path `/home/user/project` wraps in a ten-cell path area
+- **THEN** it displays as `/home/`, `user/`, and `project` on successive rows, preserving every path character
+- **AND** a component too wide to fit on one row wraps at grapheme boundaries without eliding characters
 
 ### Requirement: Single project config in the combined worktree view
 In a combined view of linked worktrees, the Specs list SHALL show at most one config row, taken from the checkout the user opened. Configs in other linked worktrees SHALL NOT be listed, SHALL NOT carry a branch label, and SHALL NOT take part in conflict detection or conflict markers.
