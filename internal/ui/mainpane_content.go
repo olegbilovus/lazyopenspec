@@ -226,8 +226,10 @@ func (r *mdRenderer) render(path string, mod time.Time, src string, width int, s
 		}
 		ar := glamouransi.NewRenderer(glamouransi.Options{Styles: *config, WordWrap: max(width-4, 20), HyperlinkMode: glamouransi.HyperlinkModeInline})
 		tr = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.DefinitionList),
-			goldmark.WithParserOptions(parser.WithAutoHeadingID(), parser.WithASTTransformers(util.Prioritized(fragmentLinkTransformer{}, 100))),
-			goldmark.WithRenderer(renderer.NewRenderer(renderer.WithNodeRenderers(util.Prioritized(ar, 1000)))))
+			goldmark.WithParserOptions(parser.WithAutoHeadingID(), parser.WithASTTransformers(util.Prioritized(fragmentLinkTransformer{}, 100))))
+		// Extensions register HTML renderers during construction; replace those
+		// registrations so their nodes are rendered as terminal output instead.
+		tr.SetRenderer(renderer.NewRenderer(renderer.WithNodeRenderers(util.Prioritized(ar, 1000))))
 		if len(r.renderers) >= 4 { // one per width; drop old sizes after resizes
 			clear(r.renderers)
 		}
