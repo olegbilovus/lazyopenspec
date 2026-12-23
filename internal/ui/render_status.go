@@ -267,12 +267,24 @@ func (m Model) renderFooter() string {
 			hints = append(hints, hint("s", "sort"))
 		}
 	}
+	if m.filterEditing {
+		hints = []string{hint("enter", "keep"), hint("esc", "cancel")}
+	} else if m.focus < numLists {
+		hints = append([]string{hint("/", "filter"), hint("ctrl+f", "search")}, hints...)
+	} else if !m.keySel.active {
+		if m.onProblemsTab() {
+			hints = append(hints, hint("ctrl+f", "search"))
+		} else {
+			hints = append([]string{hint("ctrl+f", "search")}, hints...)
+		}
+	}
 	if !m.keySel.active && (m.focus == panelChanges || m.focus == panelSpecs || (m.focus == panelMain && !m.fromActivity && !m.onProblemsTab())) {
 		t := m.target()
 		if t.ok && (t.panel == panelChanges || t.panel == panelSpecs) && len(m.problemsFor(t))+len(m.conflictsByItem[t.key()]) > 0 {
 			hints = append([]string{hint("p", "problems")}, hints...)
 		}
 	}
+
 	help := hint("?", "help")
 	hints = append(hints, hint("x", "sessions"), hint("f", "follow"), hint("z", "zoom"), hint("q", "quit"))
 	var feedback string

@@ -14,7 +14,27 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if m.showHelp {
 		return m.handleHelpKey(msg)
 	}
+	if m.search.open {
+		return m.handleSearchKey(msg)
+	}
+	if m.filterEditing {
+		return m.handleFilterKey(msg)
+	}
 	key := msg.String()
+	if m.search.highlight != nil {
+		switch key {
+		case "esc":
+			if !m.sel.hasRange() && !m.sel.dragging && !m.keySel.active && m.err == nil && m.focus == panelMain {
+				m.clearSearchHighlight()
+			}
+		case "tab", "shift+tab", "1", "2", "3", "4", "h", "left", "[", "]", "/":
+			m.clearSearchHighlight()
+		case "j", "k", "up", "down", "g", "G", "home", "end":
+			if m.focus != panelMain {
+				m.clearSearchHighlight()
+			}
+		}
+	}
 	if m.keySel.active {
 		switch key {
 		case "esc":
@@ -31,6 +51,12 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	}
 	switch key {
+	case "ctrl+f":
+		return m.openSearch()
+	case "/":
+		if m.focus < numLists {
+			return m.editFilter()
+		}
 	case "q", "ctrl+c":
 		return tea.Quit
 	case "?":
@@ -183,6 +209,10 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) setFocus(p panelID) {
+	if p != m.focus && m.filterEditing {
+		m.filterEditing = false
+		m.filterInput.Blur()
+	}
 	if p != m.focus {
 		m.clearSelection()
 	}
@@ -217,6 +247,11 @@ func (m *Model) scrollOrMove(delta int) {
 			m.vp.ScrollUp(-delta)
 		}
 		return
+	}
+	if m.filterReveal[m.focus] != "" {
+		m.filterReveal[m.focus] = ""
+		m.filterCache[m.focus] = filterIndexCache{}
+		m.clampAll()
 	}
 	m.cursors[m.focus] += delta
 	if m.focus < numLists && m.focus != panelActivity {

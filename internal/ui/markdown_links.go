@@ -15,7 +15,7 @@ import (
 
 func (m *Model) handleLinkClick(msg tea.MouseClickMsg) (bool, tea.Cmd) {
 	mouse := msg.Mouse()
-	if mouse.Button != tea.MouseLeft || mouse.Mod&tea.ModCtrl == 0 || m.showHelp || m.showThemes || m.showSessions || !m.mainViewportRect().contains(mouse.X, mouse.Y) {
+	if mouse.Button != tea.MouseLeft || m.search.open || mouse.Mod&tea.ModCtrl == 0 || m.showHelp || m.showThemes || m.showSessions || !m.mainViewportRect().contains(mouse.X, mouse.Y) {
 		return false, nil
 	}
 	pos := m.screenToDocPos(mouse.X, mouse.Y)

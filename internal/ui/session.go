@@ -35,15 +35,24 @@ type sessionState struct {
 	worktree   gitx.Worktree
 	discovered bool
 
-	focus      panelID
-	lastList   panelID // list panel driving the main pane
-	cursors    [numLists]int
-	offsets    [numLists]int
-	selected   [numLists]string // selected item ID per list, kept across reloads
-	sortRecent bool
-	follow     bool
-	diffMode   bool
-	diffTotal  bool
+	focus          panelID
+	lastList       panelID // list panel driving the main pane
+	cursors        [numLists]int
+	offsets        [numLists]int
+	selected       [numLists]string // selected item ID per list, kept across reloads
+	filters        [numLists]string
+	filterCache    [numLists]filterIndexCache
+	filterReveal   [numLists]string
+	filterSaved    [numLists]string
+	filterInput    textinput.Model
+	filterEditing  bool
+	filterBefore   string
+	filterBeforeID string
+	search         searchState
+	sortRecent     bool
+	follow         bool
+	diffMode       bool
+	diffTotal      bool
 
 	snap               *spec.Snapshot
 	scanning           bool
@@ -183,6 +192,7 @@ func (m *Model) switchSession(idx int) {
 	}
 	m.active = idx
 	m.sessionState = m.sessions[idx]
+	m.filterCache = [numLists]filterIndexCache{}
 	m.sessionState.unreadCount = 0
 	m.sessionState.lastViewedAt = m.now
 	m.mainKey = ""

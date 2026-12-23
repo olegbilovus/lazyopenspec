@@ -61,8 +61,8 @@ func (m Model) target() target {
 			return target{panel: p, spec: sp, ok: true}
 		}
 	case panelArchive:
-		if i < len(snapshot.Archive) {
-			return target{panel: p, change: snapshot.Archive[i], ok: true}
+		if i < m.count(panelArchive) {
+			return target{panel: p, change: m.archiveAt(i), ok: true}
 		}
 	}
 	return target{}
@@ -275,4 +275,13 @@ func (m *Model) installMainContent(content string, rows []rowMeta, selectable bo
 	m.docRows = rows
 	m.vp.SetContent(content)
 	m.vp.SetYOffset(m.scroll[m.viewKey])
+	if m.search.highlight != nil {
+		m.refreshViewportSelection()
+		if m.search.scrollPending {
+			if sel, ok := m.searchRange(); ok {
+				m.vp.SetYOffset(sel.anchor.line)
+			}
+			m.search.scrollPending = false
+		}
+	}
 }

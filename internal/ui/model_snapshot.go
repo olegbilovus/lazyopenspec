@@ -17,6 +17,9 @@ func (m *Model) applySnapshotFor(s *sessionState, next *spec.Snapshot) []tea.Cmd
 	prev := s.snap
 	wasTop := s.cursors[panelActivity] == 0 && s.offsets[panelActivity] == 0
 	prevActRow := s.activityRowIDAt(s.cursors[panelActivity])
+	if isActive {
+		prevActRow = m.activityRowIDAt(s.cursors[panelActivity])
+	}
 
 	s.snap = next
 	if isActive || m.group != "" && s.group == m.group {
@@ -28,6 +31,7 @@ func (m *Model) applySnapshotFor(s *sessionState, next *spec.Snapshot) []tea.Cmd
 	}
 	events := spec.Diff(prev, next, m.now)
 	relinked := s.recordActivity(prev, next, events, &prevActRow)
+	s.filterCache = [numLists]filterIndexCache{}
 	if len(events) > 0 {
 		s.lastSeen = m.now
 		lastEv := events[len(events)-1]
@@ -38,7 +42,11 @@ func (m *Model) applySnapshotFor(s *sessionState, next *spec.Snapshot) []tea.Cmd
 		}
 	}
 	if !wasTop && prevActRow.key != "" {
-		if idx := s.findActivityRow(prevActRow); idx >= 0 {
+		idx := s.findActivityRow(prevActRow)
+		if isActive {
+			idx = m.findActivityRow(prevActRow)
+		}
+		if idx >= 0 {
 			s.cursors[panelActivity] = idx
 		}
 	}
@@ -54,7 +62,7 @@ func (m *Model) applySnapshotFor(s *sessionState, next *spec.Snapshot) []tea.Cmd
 				m.cursors[p] = i
 			}
 		}
-		if m.follow && len(events) > 0 {
+		if m.follow && !m.search.open && m.search.highlight == nil && len(events) > 0 {
 			m.followEvent(events[len(events)-1])
 		}
 		m.clampAll()
@@ -82,6 +90,11 @@ func (m *Model) followEvent(e spec.Event) {
 	}
 	e.ID = m.viewID(itemOrigin{m.id, e.ID, p})
 	i := m.indexOf(p, e.ID)
+	if i < 0 && m.unfilteredView().indexOf(p, e.ID) >= 0 {
+		m.filterReveal[p] = e.ID
+		m.filterCache[p] = filterIndexCache{}
+		i = m.indexOf(p, e.ID)
+	}
 	if i < 0 {
 		return
 	}
@@ -104,9 +117,9 @@ func (m Model) changes() []spec.Change {
 		return nil
 	}
 	if m.sortRecent {
-		return m.viewIndex.recent
+		return m.filterChanges(m.viewIndex.recent)
 	}
-	return snapshot.Changes
+	return m.filterChanges(snapshot.Changes)
 }
 
 func (m Model) count(p panelID) int {
@@ -116,11 +129,17 @@ func (m Model) count(p panelID) int {
 	}
 	switch p {
 	case panelChanges:
-		return len(snapshot.Changes)
+		return len(m.changes())
 	case panelSpecs:
-		return len(snapshot.Specs) + boolInt(snapshot.Config != nil)
+		if m.filters[p] == "" {
+			return len(snapshot.Specs) + boolInt(snapshot.Config != nil)
+		}
+		return len(m.filteredIndices(panelSpecs))
 	case panelArchive:
-		return len(snapshot.Archive)
+		if m.filters[p] == "" {
+			return len(snapshot.Archive)
+		}
+		return len(m.filteredIndices(panelArchive))
 	case panelActivity:
 		return len(m.activityRows())
 	}
@@ -139,7 +158,7 @@ func (m Model) idAt(p panelID, i int) string {
 		sp, _ := m.specAt(i)
 		return sp.ID
 	case panelArchive:
-		return m.viewSnapshot().Archive[i].ID
+		return m.archiveAt(i).ID
 	case panelActivity:
 		id := m.activityRowIDAt(i)
 		if id.key == "" {
@@ -195,6 +214,13 @@ func (m Model) specAt(i int) (spec.Spec, bool) {
 	s := m.viewSnapshot()
 	if s == nil || i < 0 {
 		return spec.Spec{}, false
+	}
+	if m.filters[panelSpecs] != "" {
+		indices := m.filteredIndices(panelSpecs)
+		if i >= len(indices) {
+			return spec.Spec{}, false
+		}
+		i = indices[i]
 	}
 	if s.Config != nil {
 		if i == 0 {

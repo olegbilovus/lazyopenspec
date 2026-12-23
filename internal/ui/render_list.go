@@ -18,6 +18,13 @@ func (m Model) renderPanel(p panelID, r rect) string {
 	if p == panelChanges && m.sortRecent {
 		title += " (recent)"
 	}
+	if m.filters[p] != "" || (m.filterEditing && m.focus == p) {
+		query := m.filters[p]
+		if m.filterEditing && m.focus == p {
+			query = m.filterInput.View()
+		}
+		title += fmt.Sprintf(" /%s (%d)", query, m.filterMatchCount(p))
+	}
 	if focused {
 		title = th.title.Render(title)
 	} else {
@@ -40,6 +47,7 @@ func (m Model) renderCompactLists(g geometry) string {
 	active := g.activeList
 	for p, r := range g.sections {
 		label := fmt.Sprintf("[%d] %s", p+1, panelTitles[p])
+
 		if r.w < lipgloss.Width(label) {
 			label = fmt.Sprintf("%d %s", p+1, panelTitles[p])
 		}
@@ -51,6 +59,15 @@ func (m Model) renderCompactLists(g geometry) string {
 	}
 	out.WriteByte('\n')
 	r := g.panels[active]
+	if g.filterHeader && r.h > 0 {
+		query := m.filters[active]
+		if m.filterEditing && m.focus == active {
+			query = m.filterInput.View()
+		}
+		out.WriteString(fitWidth(fmt.Sprintf("/%s (%d)", query, m.filterMatchCount(active)), r.w, m.widthMethod))
+		out.WriteByte('\n')
+		r.h--
+	}
 	rows := m.listRows(active, r.w, r.h)
 	for i := range r.h {
 		if i < len(rows) {
@@ -65,7 +82,11 @@ func (m Model) listRows(p panelID, w, h int) []string {
 	n := m.count(p)
 	var rows []string
 	if n == 0 {
-		rows = append(rows, " "+m.theme.subtle.Render(emptyText(p, m.viewSnapshot())))
+		empty := emptyText(p, m.viewSnapshot())
+		if m.filters[p] != "" {
+			empty = "no matches"
+		}
+		rows = append(rows, " "+m.theme.subtle.Render(empty))
 	}
 	for i := m.offsets[p]; i < min(n, m.offsets[p]+h); i++ {
 		sel := i == m.cursors[p]
@@ -140,7 +161,7 @@ func (m Model) renderRow(p panelID, i, w int, sel, active bool) string {
 		if p == panelChanges {
 			c = m.changes()[i]
 		} else {
-			c = m.snap.Archive[i]
+			c = m.archiveAt(i)
 		}
 		label, used := m.nativeID(c.ID), 3
 		if p == panelArchive {

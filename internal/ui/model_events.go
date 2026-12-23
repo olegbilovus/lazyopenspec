@@ -34,12 +34,12 @@ func (m Model) resolveEvent(e spec.Event) (panelID, string, string, bool) {
 	if m.snap == nil {
 		return 0, "", "", false
 	}
-	resolveArchiveOrSpec := func(archIdx int, wantRel string) (panelID, string, string, bool) {
-		c := m.snap.Archive[archIdx]
+	raw := m.unfilteredView()
+	resolveArchiveOrSpec := func(c spec.Change, wantRel string) (panelID, string, string, bool) {
 		if wantRel != "" {
 			if capID, isDelta := deltaCapability(wantRel); isDelta && !changeHasArtifact(c, wantRel) {
 				capID = m.viewID(itemOrigin{m.id, capID, panelSpecs})
-				if m.indexOf(panelSpecs, capID) >= 0 {
+				if raw.indexOf(panelSpecs, capID) >= 0 {
 					return panelSpecs, capID, "spec.md", true
 				}
 			}
@@ -49,30 +49,30 @@ func (m Model) resolveEvent(e spec.Event) (panelID, string, string, bool) {
 
 	switch e.Item {
 	case spec.ItemChange:
-		if id := m.viewID(itemOrigin{m.id, e.ID, panelChanges}); m.indexOf(panelChanges, id) >= 0 {
+		if id := m.viewID(itemOrigin{m.id, e.ID, panelChanges}); raw.indexOf(panelChanges, id) >= 0 {
 			return panelChanges, id, e.Rel, true
 		}
-		for i, c := range m.snap.Archive {
+		for _, c := range m.snap.Archive {
 			if c.Name == e.ID {
-				return resolveArchiveOrSpec(i, e.Rel)
+				return resolveArchiveOrSpec(c, e.Rel)
 			}
 		}
 		if capID, isDelta := deltaCapability(e.Rel); isDelta {
-			if id := m.viewID(itemOrigin{m.id, capID, panelSpecs}); m.indexOf(panelSpecs, id) >= 0 {
+			if id := m.viewID(itemOrigin{m.id, capID, panelSpecs}); raw.indexOf(panelSpecs, id) >= 0 {
 				return panelSpecs, id, "spec.md", true
 			}
 		}
 	case spec.ItemArchive:
-		if i := m.indexOf(panelArchive, e.ID); i >= 0 {
-			return resolveArchiveOrSpec(i, e.Rel)
+		if i := raw.indexOf(panelArchive, e.ID); i >= 0 {
+			return resolveArchiveOrSpec(raw.archiveAt(i), e.Rel)
 		}
 		if capID, isDelta := deltaCapability(e.Rel); isDelta {
-			if id := m.viewID(itemOrigin{m.id, capID, panelSpecs}); m.indexOf(panelSpecs, id) >= 0 {
+			if id := m.viewID(itemOrigin{m.id, capID, panelSpecs}); raw.indexOf(panelSpecs, id) >= 0 {
 				return panelSpecs, id, "spec.md", true
 			}
 		}
 	case spec.ItemSpec:
-		if id := m.viewID(itemOrigin{m.id, e.ID, panelSpecs}); m.indexOf(panelSpecs, id) >= 0 {
+		if id := m.viewID(itemOrigin{m.id, e.ID, panelSpecs}); raw.indexOf(panelSpecs, id) >= 0 {
 			return panelSpecs, id, e.Rel, true
 		}
 	}
@@ -85,6 +85,10 @@ func (m *Model) peekEvent(e spec.Event) bool {
 	p, id, rel, ok := m.resolveEvent(e)
 	if !ok {
 		return false
+	}
+	if m.indexOf(p, id) < 0 {
+		m.filterReveal[p] = id
+		m.filterCache[p] = filterIndexCache{}
 	}
 	i := m.indexOf(p, id)
 	if i < 0 {

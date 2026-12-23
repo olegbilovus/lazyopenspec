@@ -5,6 +5,9 @@ import (
 )
 
 func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
+	if m.search.open {
+		return
+	}
 	mouse := msg.Mouse()
 	delta := 0
 	switch mouse.Button {
@@ -51,6 +54,7 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
 	}
 	for p := range panelID(numLists) {
 		if g.panels[p].contains(mouse.X, mouse.Y) {
+			m.clearSearchHighlight()
 			m.setFocus(p)
 			m.scrollOrMove(delta)
 			return
@@ -59,6 +63,9 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
 }
 
 func (m *Model) handleClick(msg tea.MouseClickMsg) {
+	if m.search.open {
+		return
+	}
 	mouse := msg.Mouse()
 	if mouse.Button != tea.MouseLeft {
 		return
@@ -92,6 +99,7 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 		m.clearSelection()
 		m.setFocus(panelMain)
 		if mouse.Y == detail.metadataRow || mouse.Y == detail.tabRow {
+			m.clearSearchHighlight()
 			m.clickMainHeader(detail, mouse.Y, mouse.X-detail.viewport.x)
 			return
 		}
@@ -109,6 +117,7 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 	m.clearSelection()
 	for p := range panelID(numLists) {
 		if g.sections[p].contains(mouse.X, mouse.Y) {
+			m.clearSearchHighlight()
 			m.setFocus(p)
 			return
 		}
@@ -116,6 +125,7 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 		if !r.contains(mouse.X, mouse.Y) {
 			continue
 		}
+		m.clearSearchHighlight()
 		content := g.listContent(p)
 		row := mouse.Y - content.y
 		item := false
@@ -220,6 +230,6 @@ func (m *Model) refreshViewportSelection() {
 	if m.keySel.active && !m.keySel.anchored {
 		sel = m.keyboardRange(m.keySel.cursor, m.keySel.cursor)
 	}
-	m.vp.SetContent(applySelectionWithMethod(m.docLines, m.docRows, sel, m.theme.docSel, m.widthMethod))
+	m.vp.SetContent(applySelectionWithMethod(m.highlightedDoc(), m.docRows, sel, m.theme.docSel, m.widthMethod))
 	m.vp.SetYOffset(yoff)
 }

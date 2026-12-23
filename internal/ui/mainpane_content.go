@@ -224,7 +224,11 @@ func (r *mdRenderer) render(path string, mod time.Time, src string, width int, s
 		if !ok {
 			return src
 		}
-		ar := glamouransi.NewRenderer(glamouransi.Options{Styles: *config, WordWrap: max(width-4, 20), HyperlinkMode: glamouransi.HyperlinkModeInline})
+		wrap := max(width-4, 20)
+		if width == 0 {
+			wrap = 0
+		}
+		ar := glamouransi.NewRenderer(glamouransi.Options{Styles: *config, WordWrap: wrap, HyperlinkMode: glamouransi.HyperlinkModeInline})
 		tr = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.DefinitionList),
 			goldmark.WithParserOptions(parser.WithAutoHeadingID(), parser.WithASTTransformers(util.Prioritized(fragmentLinkTransformer{}, 100))))
 		// Extensions register HTML renderers during construction; replace those
