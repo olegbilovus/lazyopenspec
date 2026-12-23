@@ -139,6 +139,7 @@ In Auto mode, the lists stack above the full-width preview at 84 columns or fewe
 | `[` `]` | previous / next file tab |
 | `/` | filter the focused list; Enter keeps the query, Escape cancels editing |
 | `ctrl+f` | search rendered repository content; use up/down and Enter to open a match |
+| `o`, `j` / `k`, `enter`, `esc` | focus a spec table of contents, move, jump or toggle, and leave |
 | `p` | open Problems for the selected change or spec |
 | `V`, arrows, `space`, `y`, `esc` | in the main pane, start selection, move the cursor, anchor, copy, and cancel |
 | `d` | toggle GitLab MR-style diff (`git diff HEAD` on Specs/Changes/Archive; version diff on Activity) |
@@ -157,6 +158,8 @@ In Auto mode, the lists stack above the full-width preview at 84 columns or fewe
 | `q` / `ctrl+c` | quit |
 
 List filters are independent per panel and session. Clear a filter by pressing `/` and deleting its query. Search covers visible artifact text, including linked worktree sources; press `ctrl+f` again to return to results. Search stays current as files change and pauses Follow navigation while open or highlighting a result.
+
+Main and delta specs show a table of contents above the document. Click its header to collapse or expand it, or click an entry to jump to that heading. The table remembers its collapsed state for each file during the session.
 
 For keyboard selection, press `V` in a Markdown or diff preview, move to the start, and press `space` to anchor. Move with the arrows and press `y` to copy. `esc` clears the selection; a second `esc` returns to the list. View changes and live edits also clear it.
 

@@ -21,6 +21,30 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.handleFilterKey(msg)
 	}
 	key := msg.String()
+	if m.tocFocused {
+		switch key {
+		case "esc":
+			m.tocFocused = false
+			m.mainKey = ""
+			return nil
+		case "j", "down":
+			m.moveOutline(1)
+			return nil
+		case "k", "up":
+			m.moveOutline(-1)
+			return nil
+		case "enter":
+			m.activateOutline(m.tocSelected)
+			return nil
+		}
+	}
+	if key == "o" && m.tocKey != "" {
+		m.setFocus(panelMain)
+		m.tocFocused, m.tocSelected = true, 0
+		m.vp.GotoTop()
+		m.mainKey = ""
+		return nil
+	}
 	if m.search.highlight != nil {
 		switch key {
 		case "esc":
@@ -209,6 +233,10 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) setFocus(p panelID) {
+	if p != panelMain && m.tocFocused {
+		m.tocFocused = false
+		m.mainKey = ""
+	}
 	if p != m.focus && m.filterEditing {
 		m.filterEditing = false
 		m.filterInput.Blur()

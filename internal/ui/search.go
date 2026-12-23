@@ -347,6 +347,9 @@ func (m Model) searchPositions() ([]docPos, []int, []bool, bool) {
 	}
 	var cells []searchCell
 	for line, styled := range m.docLines {
+		if rowAt(m.docRows, line).chrome {
+			continue
+		}
 		plain := ansi.Strip(styled)
 		col := 0
 		graphemes := uniseg.NewGraphemes(plain)
@@ -370,7 +373,13 @@ func (m Model) searchPositions() ([]docPos, []int, []bool, bool) {
 			continue
 		}
 		if j >= len(cells) || cells[j].r != r {
-			if !mapSearchTable(canonical, m.docLines, m.widthMethod, positions, widths, valid) {
+			lines := append([]string(nil), m.docLines...)
+			for i := range lines {
+				if rowAt(m.docRows, i).chrome {
+					lines[i] = ""
+				}
+			}
+			if !mapSearchTable(canonical, lines, m.widthMethod, positions, widths, valid) {
 				return nil, nil, nil, false
 			}
 			break
