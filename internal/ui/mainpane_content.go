@@ -1,13 +1,22 @@
 package ui
 
 import (
+	"bytes"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/glamour/v2"
+	glamouransi "charm.land/glamour/v2/ansi"
+	"charm.land/glamour/v2/styles"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/renderer"
+	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 
 	"github.com/olegbilovus/lazyopenspec/internal/diffx"
 	"github.com/olegbilovus/lazyopenspec/internal/gitx"
@@ -184,38 +193,50 @@ func (m Model) renderMain(r rect, layout detailLayout) string {
 // mdRenderer caches glamour renderers per style/width and rendered output
 // per file version, so redraws and repeat visits are cheap.
 type mdRenderer struct {
-	renderers map[string]*glamour.TermRenderer
+	renderers map[string]goldmark.Markdown
 	cache     map[string]string
 }
 
 func newMDRenderer() *mdRenderer {
-	return &mdRenderer{renderers: map[string]*glamour.TermRenderer{}, cache: map[string]string{}}
+	return &mdRenderer{renderers: map[string]goldmark.Markdown{}, cache: map[string]string{}}
+}
+
+type fragmentLinkTransformer struct{}
+
+func (fragmentLinkTransformer) Transform(doc *ast.Document, _ text.Reader, _ parser.Context) {
+	_ = ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if link, ok := node.(*ast.Link); ok && entering && bytes.HasPrefix(link.Destination, []byte("#")) {
+			link.Destination = append([]byte("./"), link.Destination...)
+		}
+		return ast.WalkContinue, nil
+	})
 }
 
 func (r *mdRenderer) render(path string, mod time.Time, src string, width int, style string) string {
-	key := fmt.Sprintf("%s|%d|%d|%s", path, mod.UnixNano(), width, style)
+	key := fmt.Sprintf("%s|%d|%d|%s|%s", path, mod.UnixNano(), width, style, src)
 	if out, ok := r.cache[key]; ok {
 		return out
 	}
 	rkey := fmt.Sprintf("%s|%d", style, width)
 	tr, ok := r.renderers[rkey]
 	if !ok {
-		var err error
-		tr, err = glamour.NewTermRenderer(
-			glamour.WithStandardStyle(style),
-			glamour.WithWordWrap(max(width-4, 20)),
-		)
-		if err != nil {
+		config, ok := styles.DefaultStyles[style]
+		if !ok {
 			return src
 		}
+		ar := glamouransi.NewRenderer(glamouransi.Options{Styles: *config, WordWrap: max(width-4, 20), HyperlinkMode: glamouransi.HyperlinkModeInline})
+		tr = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.DefinitionList),
+			goldmark.WithParserOptions(parser.WithAutoHeadingID(), parser.WithASTTransformers(util.Prioritized(fragmentLinkTransformer{}, 100))),
+			goldmark.WithRenderer(renderer.NewRenderer(renderer.WithNodeRenderers(util.Prioritized(ar, 1000)))))
 		if len(r.renderers) >= 4 { // one per width; drop old sizes after resizes
 			clear(r.renderers)
 		}
 		r.renderers[rkey] = tr
 	}
-	out, err := tr.Render(src)
-	if err != nil {
-		out = src
+	var buf bytes.Buffer
+	out := src
+	if err := tr.Convert([]byte(src), &buf); err == nil {
+		out = buf.String()
 	}
 	if len(r.cache) > 256 {
 		clear(r.cache)

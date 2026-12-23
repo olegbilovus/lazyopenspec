@@ -52,6 +52,7 @@ func (m Model) helpLines() []string {
 		{"V / arrows", "start keyboard selection and move cursor"},
 		{"space / y / esc", "anchor, copy, or cancel keyboard selection"},
 		{"drag (main)", "select and auto-copy document text"},
+		{"ctrl+click (main)", "open Markdown link; terminal support varies, browser opens on viewer host"},
 		{"f", "follow mode: jump to whatever the agents touch next"},
 		{"s", "sort changes by name / most recently edited"},
 		{"z", "zoom main pane"},

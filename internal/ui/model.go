@@ -113,6 +113,8 @@ type Model struct {
 	now           time.Time
 	canEdit       bool
 	copyClipboard func(string) tea.Cmd
+	linkBrowser   func(string, []string) tea.Cmd
+	linkEditor    func([]string) tea.Cmd
 	copyNotice    string
 	copyUntil     time.Time
 	copySeq       int
@@ -383,7 +385,11 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 		m.handleWheel(msg)
 
 	case tea.MouseClickMsg:
-		m.handleClick(msg)
+		if handled, cmd := m.handleLinkClick(msg); handled {
+			cmds = append(cmds, cmd)
+		} else {
+			m.handleClick(msg)
+		}
 
 	case tea.MouseMotionMsg:
 		m.handleMotion(msg)

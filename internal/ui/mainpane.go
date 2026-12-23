@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -194,6 +195,8 @@ func (m *Model) syncMain() tea.Cmd {
 		selectable = true
 	default:
 		content = m.renderer.render(tb.path, tb.mod, tb.content, w, m.theme.glamourStyle())
+		m.docLinks, m.docSource = renderedLinkSpans(content, m.widthMethod), tb.path
+		content = removeLinkMarkers(content, m.widthMethod)
 		selectable = true
 	}
 	m.installMainContent(content, rows, selectable)
@@ -232,6 +235,8 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 	} else {
 		cachePath := fmt.Sprintf("act:%s:v%d", entry.key, ver.num)
 		content = m.renderer.render(cachePath, ver.time, ver.content, w, m.theme.glamourStyle())
+		m.docLinks, m.docSource = renderedLinkSpans(content, m.widthMethod), entry.source
+		content = removeLinkMarkers(content, m.widthMethod)
 		selectable = true
 	}
 	m.installMainContent(content, rows, selectable)
@@ -240,6 +245,7 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 
 // resetMainViewport saves the previous position before preparing the new view.
 func (m *Model) resetMainViewport(contentKey, viewKey, rawContent string, w, h int) {
+	m.docLinks, m.docSource = nil, ""
 	if m.viewKey != "" {
 		m.scroll[m.viewKey] = m.vp.YOffset()
 	}
@@ -248,6 +254,19 @@ func (m *Model) resetMainViewport(contentKey, viewKey, rawContent string, w, h i
 	m.keySel = keyboardSelection{}
 	m.vp.SetWidth(w)
 	m.vp.SetHeight(h)
+}
+
+func activitySourcePath(root string, e spec.Event) string {
+	base := filepath.Join(root, spec.DirName)
+	switch e.Item {
+	case spec.ItemChange:
+		return filepath.Join(base, "changes", e.ID, filepath.FromSlash(e.Rel))
+	case spec.ItemArchive:
+		return filepath.Join(base, "changes", "archive", e.ID, filepath.FromSlash(e.Rel))
+	case spec.ItemSpec:
+		return filepath.Join(base, "specs", e.ID, "spec.md")
+	}
+	return ""
 }
 
 func (m *Model) installMainContent(content string, rows []rowMeta, selectable bool) {
