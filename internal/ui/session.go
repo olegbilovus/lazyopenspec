@@ -106,13 +106,18 @@ type sessionState struct {
 	tocAnchors         []tocItem
 	tocPreviousAnchors []tocItem
 
-	problemCursor  int            // selected row in the Problems tab
-	problemFor     string         // target key problemCursor belongs to
-	problemList    []spec.Problem // problems drawn in the Problems tab
-	problemRows    []int          // document line -> index in problemList, -1 for none
-	problemFirst   []int          // index in problemList -> first document line
-	conflictTab    tab
-	conflictTabFor string
+	problemCursor     int            // selected row in the Problems tab
+	problemFor        string         // target key problemCursor belongs to
+	problemList       []spec.Problem // problems drawn in the Problems tab
+	problemRows       []int          // document line -> index in problemList, -1 for none
+	problemFirst      []int          // index in problemList -> first document line
+	historyCursor     int            // selected row in the History tab
+	historyFor        string         // target key historyCursor belongs to
+	historySelectedID string         // archived change ID selected in the History tab
+	historyRows       []int          // document line -> entry index, -1 for none
+	historyFirst      []int          // entry index -> first document line
+	conflictTab       tab
+	conflictTabFor    string
 }
 
 func newSessionState(id int, target SessionTarget, follow bool, now time.Time) *sessionState {

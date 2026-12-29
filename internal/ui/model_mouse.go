@@ -115,6 +115,10 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 			m.clickProblemRow(mouse.Y)
 			return
 		}
+		if vp.contains(mouse.X, mouse.Y) && m.onHistoryTab() {
+			m.clickHistoryRow(mouse.Y)
+			return
+		}
 		if vp.contains(mouse.X, mouse.Y) && m.tocFocused {
 			m.tocFocused = false
 			m.mainKey = ""

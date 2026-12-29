@@ -53,9 +53,10 @@ This document tracks all user-facing features, bug fixes, and infrastructure imp
 
 ---
 
-## Project Config Viewer
+## Project Config Viewer & Spec Evolution History (`H`, History tab)
 
 - **Sticky config row in Specs (`[2]`):** The Specs list begins with the opened checkout’s `openspec/config.yaml` (or `openspec/config.yml`) when present, rendered with syntax-highlighted YAML and soft-wrapped long lines. Its read-only content, Git diff (`d`), external editor (`e`), and live Activity version history are available there; configs from linked worktrees are excluded and no validation markers are shown.
+- **Per-spec archived history (`H`, `History N` chip & tab):** Main specs targeted by archived deltas under `openspec/changes/archive/` index those archived changes in memory (no Git calls) and display a clickable `History N` header chip and `History N` tab (placed after `spec.md` and pending `Δ` tabs, before conflicts/`Problems`). Press `H` from Specs or Main to toggle History open or return to `spec.md` (or click the chip to open History) and browse archived changes newest-first with archive dates, per-capability delta counts (`+added ~modified -removed →renamed`), and proposal summaries; press `enter` or left-click any entry to jump straight to that archived change's `Δ <capability>` tab in `[3] Archive` (revealing it even when Archive has an active `/` filter). Updates automatically on live reloads when changes are archived.
 
 ---
 
