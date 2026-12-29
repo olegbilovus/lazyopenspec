@@ -121,6 +121,7 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 		}
 		if vp.contains(mouse.X, mouse.Y) && m.tocFocused {
 			m.tocFocused = false
+			m.tocHasReturn = false
 			m.mainKey = ""
 		}
 		if vp.contains(mouse.X, mouse.Y) && m.docSelectable && len(m.docLines) > 0 {

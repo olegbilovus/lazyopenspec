@@ -54,10 +54,11 @@ func TestLinkLaunchers(t *testing.T) {
 func TestLinkClickAndSelection(t *testing.T) {
 	m := noOpCopyModel(t, 120, 30)
 	vp := m.mainViewportRect()
-	m.docLinks = []linkSpan{{0, 2, 5, "missing.md"}}
+	row := m.tocRows
+	m.docLinks = []linkSpan{{row, 2, 5, "missing.md"}}
 	m.docSource = filepath.Join(t.TempDir(), "spec.md")
 	m.vp.SetYOffset(0)
-	click := tea.MouseClickMsg{X: vp.x + 2, Y: vp.y, Button: tea.MouseLeft, Mod: tea.ModCtrl}
+	click := tea.MouseClickMsg{X: vp.x + 2, Y: vp.y + row, Button: tea.MouseLeft, Mod: tea.ModCtrl}
 	m = step(t, m, click)
 	if m.err == nil || m.sel.dragging {
 		t.Fatalf("expected error without selection, got %v and %#v", m.err, m.sel)

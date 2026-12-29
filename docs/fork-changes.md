@@ -82,6 +82,11 @@ This document tracks all user-facing features, bug fixes, and infrastructure imp
 
 ## Interactive Navigation, Text Selection & Editor Safety
 
+- **Enhanced Table of Contents (`o`, `O`, markers, and Markdown outlines):**
+  - Renders a full-width subtle horizontal divider rule (`─`) beneath the Table of Contents (both expanded and collapsed, excluded from text selection, link coordinates, and content search).
+  - Adds `O` to collapse or expand the active document's Table of Contents in place without changing focus or losing the current reading scroll position, and enhances `o` to pre-select the currently visible section when scrolled partway down an expanded document with `esc` restoring the prior viewport scroll offset.
+  - Annotates affected entries in active main spec and delta spec (including pending `Δ <change>` tabs) outlines with distinct inline markers: `✗` (validation error), `!` (validation warning), and `⇄` (cross-worktree conflict), keeping markers readable under narrow truncation.
+  - Extends collapsed-by-default Markdown heading outlines (`##` sections and indented `###` subsections, ignoring fenced code blocks) to `proposal.md`, `design.md`, `tasks.md`, and other Markdown artifacts containing headings, displaying CLI-parity `done/total` top-level task counts next to `##` sections in `tasks.md`.
 - **Document viewport mouse & keyboard selection (`V`) + clipboard copy:**
   - Left-click and drag inside the main pane viewport (ignoring borders and side panels, with edge and wheel drag-scrolling) to highlight and auto-copy plain text (ANSI codes stripped, trailing padding trimmed). Drags covering only diff gutters, chrome rows, or blank cells clear cleanly on release without modifying the clipboard.
   - Press `V` in a focused Markdown or diff preview for keyboard-only selection: move the cursor with arrow keys (auto-scrolling the viewport), press `space` to set the anchor, `y` to copy, and `esc` to clear.

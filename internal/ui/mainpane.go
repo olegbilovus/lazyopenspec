@@ -166,7 +166,12 @@ func (m *Model) syncMain() tea.Cmd {
 	if snapshot != nil {
 		state = fmt.Sprint(snapshot.Exists)
 	}
-	contentKey := fmt.Sprintf("%s|%d|%s|%dx%d|%s|%t|%s|%d|%d|%d|%t", viewKey, tb.mod.UnixNano(), dirty, w, vpH, m.theme.name, m.theme.isDark, state, m.problemCursor, m.historyCursor, m.widthMethod, detail.compact)
+	outlineOpts, hasOutline := m.mainOutlineOptions(t, tb)
+	diagDigest := ""
+	if hasOutline && !m.diffMode {
+		diagDigest = outlineDiagnosticDigest(outlineOpts)
+	}
+	contentKey := fmt.Sprintf("%s|%d|%s|%dx%d|%s|%t|%s|%d|%d|%d|%t|%s", viewKey, tb.mod.UnixNano(), dirty, w, vpH, m.theme.name, m.theme.isDark, state, m.problemCursor, m.historyCursor, m.widthMethod, detail.compact, diagDigest)
 	if contentKey == m.mainKey && tb.content == m.rawContent && m.vp.Width() == w && m.vp.Height() == vpH {
 		return nil
 	}
@@ -205,13 +210,8 @@ func (m *Model) syncMain() tea.Cmd {
 		content = removeLinkMarkers(content, m.widthMethod)
 		selectable = true
 	}
-	if selectable && !m.diffMode && !tb.problems && !tb.history && !tb.deletion {
-		_, delta := deltaCapability(tb.key)
-		delta = delta || (t.panel == panelSpecs && strings.HasPrefix(tb.key, "Δ "))
-		mainSpec := t.panel == panelSpecs && t.spec.ID != spec.ConfigID && tb.key == "spec.md"
-		if delta || mainSpec {
-			content, rows = m.withOutline(content, tb.content, tb.path, tb.mod, w, delta)
-		}
+	if selectable && !m.diffMode && !tb.problems && !tb.history && !tb.deletion && hasOutline {
+		content, rows = m.withOutline(content, tb.content, tb.path, tb.mod, w, outlineOpts)
 	}
 	m.installMainContent(content, rows, selectable)
 	return cmd
@@ -253,11 +253,9 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 		content = removeLinkMarkers(content, m.widthMethod)
 		selectable = true
 	}
-	if !m.diffMode {
-		_, delta := deltaCapability(entry.event.Rel)
-		mainSpec := entry.event.Item == spec.ItemSpec && entry.event.ID != spec.ConfigID
-		if delta || mainSpec {
-			content, rows = m.withOutline(content, ver.content, fmt.Sprintf("act:%s:v%d", entry.key, ver.num), ver.time, w, delta)
+	if !m.diffMode && selectable {
+		if outlineOpts, ok := m.activityOutlineOptions(entry); ok {
+			content, rows = m.withOutline(content, ver.content, fmt.Sprintf("act:%s:v%d", entry.key, ver.num), ver.time, w, outlineOpts)
 		}
 	}
 	m.installMainContent(content, rows, selectable)
@@ -270,11 +268,13 @@ func (m *Model) resetMainViewport(contentKey, viewKey, rawContent string, w, h i
 	if m.viewKey != viewKey {
 		m.tocFocused = false
 		m.tocSelected = 0
+		m.tocReturnY = 0
+		m.tocHasReturn = false
 		m.tocPreviousRows, m.tocPreviousEntries, m.tocPreviousAnchors = 0, nil, nil
 	} else {
 		m.tocPreviousRows, m.tocPreviousEntries, m.tocPreviousAnchors = m.tocRows, m.tocEntries, m.tocAnchors
 	}
-	m.tocKey, m.tocEntries, m.tocAnchors, m.tocRows = "", nil, nil, 0
+	m.tocKey, m.tocDefaultCollapsed, m.tocEntries, m.tocAnchors, m.tocRows = "", false, nil, nil, 0
 	if m.viewKey != "" {
 		m.scroll[m.viewKey] = m.vp.YOffset()
 	}

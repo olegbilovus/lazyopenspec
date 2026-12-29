@@ -140,8 +140,9 @@ func TestMouseDragSelectionAndScroll(t *testing.T) {
 	m := noOpCopyModel(t, 120, 30)
 	vp := m.mainViewportRect()
 
-	// Drag across two lines inside the main pane viewport.
-	m, _ = dragInViewport(t, m, 2, 1, 12, 2)
+	// Drag across two lines inside the main pane viewport (below TOC chrome).
+	row := m.tocRows + 1
+	m, _ = dragInViewport(t, m, 2, row, 12, row+1)
 	if m.focus != panelMain {
 		t.Fatalf("focus = %v, want panelMain", m.focus)
 	}
@@ -163,8 +164,8 @@ func TestMouseDragSelectionAndScroll(t *testing.T) {
 	}
 
 	// Plain click without dragging clears prior selection.
-	m = step(t, m, tea.MouseClickMsg{X: vp.x + 2, Y: vp.y + 1, Button: tea.MouseLeft})
-	m = step(t, m, tea.MouseReleaseMsg{X: vp.x + 2, Y: vp.y + 1, Button: tea.MouseLeft})
+	m = step(t, m, tea.MouseClickMsg{X: vp.x + 2, Y: vp.y + row, Button: tea.MouseLeft})
+	m = step(t, m, tea.MouseReleaseMsg{X: vp.x + 2, Y: vp.y + row, Button: tea.MouseLeft})
 	if m.sel.hasRange() {
 		t.Error("plain click should clear prior selection")
 	}
@@ -175,7 +176,7 @@ func TestMouseDragSelectionAndScroll(t *testing.T) {
 	if m.vp.TotalLineCount() <= vp.h {
 		t.Fatalf("expected scrollable document, total=%d vp.h=%d", m.vp.TotalLineCount(), vp.h)
 	}
-	m = step(t, m, tea.MouseClickMsg{X: vp.x + 2, Y: vp.y + 1, Button: tea.MouseLeft})
+	m = step(t, m, tea.MouseClickMsg{X: vp.x + 2, Y: vp.y + m.tocRows + 1, Button: tea.MouseLeft})
 	yBefore := m.vp.YOffset()
 	m = step(t, m, tea.MouseMotionMsg{X: vp.x + 10, Y: vp.y + vp.h + 2, Button: tea.MouseLeft})
 	if m.vp.YOffset() <= yBefore {
@@ -193,7 +194,8 @@ func TestMouseDragSelectionAndScroll(t *testing.T) {
 func TestSelectionCancelledOnLiveEditAndViewChanges(t *testing.T) {
 	t.Run("live edit cancels selection", func(t *testing.T) {
 		m := noOpCopyModel(t, 120, 30)
-		m, _ = dragInViewport(t, m, 2, 1, 10, 1)
+		row := m.tocRows + 1
+		m, _ = dragInViewport(t, m, 2, row, 10, row)
 		if !m.sel.hasRange() {
 			t.Fatal("expected selection before live edit")
 		}
@@ -214,7 +216,8 @@ func TestSelectionCancelledOnLiveEditAndViewChanges(t *testing.T) {
 
 	t.Run("tab switch cancels selection", func(t *testing.T) {
 		m := noOpCopyModel(t, 120, 30)
-		m, _ = dragInViewport(t, m, 2, 1, 10, 1)
+		row := m.tocRows + 1
+		m, _ = dragInViewport(t, m, 2, row, 10, row)
 		m = step(t, m, key("]"))
 		if m.sel.hasRange() {
 			t.Error("expected selection to clear on tab switch")
@@ -223,7 +226,8 @@ func TestSelectionCancelledOnLiveEditAndViewChanges(t *testing.T) {
 
 	t.Run("clicking side panel or main chrome cancels selection", func(t *testing.T) {
 		m := noOpCopyModel(t, 120, 30)
-		m, _ = dragInViewport(t, m, 2, 1, 10, 1)
+		row := m.tocRows + 1
+		m, _ = dragInViewport(t, m, 2, row, 10, row)
 		g := m.geometry()
 		// Click main pane header chrome (above viewport).
 		m = step(t, m, tea.MouseClickMsg{X: g.main.x + 2, Y: g.main.y + 1, Button: tea.MouseLeft})
@@ -231,7 +235,7 @@ func TestSelectionCancelledOnLiveEditAndViewChanges(t *testing.T) {
 			t.Error("expected chrome click to clear selection without starting drag")
 		}
 		// Drag again, then click Changes side panel.
-		m, _ = dragInViewport(t, m, 2, 1, 10, 1)
+		m, _ = dragInViewport(t, m, 2, row, 10, row)
 		p0 := g.panels[panelChanges]
 		m = step(t, m, tea.MouseClickMsg{X: p0.x + 2, Y: p0.y + 1, Button: tea.MouseLeft})
 		if m.sel.hasRange() {
@@ -241,7 +245,8 @@ func TestSelectionCancelledOnLiveEditAndViewChanges(t *testing.T) {
 
 	t.Run("resize cancels selection", func(t *testing.T) {
 		m := noOpCopyModel(t, 120, 30)
-		m, _ = dragInViewport(t, m, 2, 1, 10, 1)
+		row := m.tocRows + 1
+		m, _ = dragInViewport(t, m, 2, row, 10, row)
 		m = step(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
 		if m.sel.hasRange() {
 			t.Error("expected resize to clear selection")
@@ -251,7 +256,8 @@ func TestSelectionCancelledOnLiveEditAndViewChanges(t *testing.T) {
 
 func TestEscClearsSelectionBeforeLeavingMain(t *testing.T) {
 	m := noOpCopyModel(t, 120, 30)
-	m, _ = dragInViewport(t, m, 2, 1, 10, 1)
+	row := m.tocRows + 1
+	m, _ = dragInViewport(t, m, 2, row, 10, row)
 	if m.focus != panelMain || !m.sel.hasRange() {
 		t.Fatalf("setup: focus=%v hasRange=%v", m.focus, m.sel.hasRange())
 	}
@@ -292,8 +298,9 @@ func TestCopyOnReleaseYAndFooterFeedback(t *testing.T) {
 
 	// Plain click without dragging does not copy.
 	vp := m.mainViewportRect()
-	m = step(t, m, tea.MouseClickMsg{X: vp.x + 2, Y: vp.y + 1, Button: tea.MouseLeft})
-	_, cmd := m.Update(tea.MouseReleaseMsg{X: vp.x + 2, Y: vp.y + 1, Button: tea.MouseLeft})
+	row := m.tocRows + 1
+	m = step(t, m, tea.MouseClickMsg{X: vp.x + 2, Y: vp.y + row, Button: tea.MouseLeft})
+	_, cmd := m.Update(tea.MouseReleaseMsg{X: vp.x + 2, Y: vp.y + row, Button: tea.MouseLeft})
 	if len(copied) != 0 || cmd != nil {
 		t.Fatalf("plain click should not copy: copied=%v cmd=%v", copied, cmd)
 	}
@@ -305,7 +312,7 @@ func TestCopyOnReleaseYAndFooterFeedback(t *testing.T) {
 	}
 
 	// Non-empty drag release auto-copies and shows footer feedback.
-	m, cmd = dragInViewport(t, m, 2, 1, 14, 1)
+	m, cmd = dragInViewport(t, m, 2, row, 14, row)
 	if len(copied) != 1 || copied[0] == "" {
 		t.Fatalf("expected 1 non-empty copy on drag release, got %v", copied)
 	}
