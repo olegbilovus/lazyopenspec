@@ -230,7 +230,7 @@ func (m Model) renderFooter() string {
 	case panelMain:
 		hints = []string{hint("j/k", "scroll"), hint("[ ]", "tab"), hint("d", "diff")}
 		if m.tocKey != "" {
-			hints = append([]string{hint("o", "contents")}, hints...)
+			hints = append([]string{hint("o", "contents"), hint("O", "toggle")}, hints...)
 		}
 		if m.docSelectable {
 			hints = append([]string{hint("V", "select")}, hints...)
@@ -268,6 +268,9 @@ func (m Model) renderFooter() string {
 		hints = append(hints, hint("c", "clear"))
 	default:
 		hints = []string{hint("j/k", "move"), hint("enter", "read"), hint("[ ]", "tab"), hint("d", "diff")}
+		if m.tocKey != "" {
+			hints = append(hints, hint("o", "contents"), hint("O", "toggle"))
+		}
 		if m.canEdit {
 			hints = append(hints, hint("e", "edit"))
 		}
@@ -276,7 +279,7 @@ func (m Model) renderFooter() string {
 		}
 	}
 	if m.tocFocused {
-		hints = []string{hint("j/k", "move"), hint("enter", "open/toggle"), hint("esc", "leave")}
+		hints = []string{hint("j/k", "move"), hint("enter", "open/toggle"), hint("O", "toggle"), hint("esc", "leave")}
 	}
 	if m.filterEditing {
 		hints = []string{hint("enter", "keep"), hint("esc", "cancel")}

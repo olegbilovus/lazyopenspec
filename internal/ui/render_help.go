@@ -43,7 +43,8 @@ func (m Model) helpLines() []string {
 		{"g G", "top / bottom"},
 		{"enter / l", "focus main pane or jump from Activity"},
 		{"enter (Problems)", "open the selected source file or deletion diff"},
-		{"o", "focus spec table of contents; j/k move, enter opens or toggles, esc leaves"},
+		{"o", "toggle table of contents focus; j/k move, enter opens or toggles, esc/o restores scroll"},
+		{"O", "collapse or expand the table of contents in place"},
 		{"p", "open Problems for the selected change or spec"},
 		{"esc / h", "back to list (esc also clears selection/errors)"},
 		{"J K / ctrl+d ctrl+u", "scroll main pane by half a page"},
@@ -96,14 +97,18 @@ func (m Model) helpLines() []string {
 		th.muted.Render("P D S T = proposal, design, spec deltas, tasks   ") +
 		th.modSt.Render("ΔN") + th.muted.Render(" pending deltas")
 	legend4 := "  " + th.muted.Render("Problems: ") +
-		th.remSt.Render("✗ N") + th.muted.Render(" validation problems (click to open the Problems tab)   ") +
-		th.remSt.Render("✗") + th.muted.Render(" error   ") +
+		th.remSt.Render("✗ N") + th.muted.Render(" validation problems (click for tab)  ") +
+		th.remSt.Render("✗") + th.muted.Render(" error  ") +
 		th.modSt.Render("!") + th.muted.Render(" warning")
 	legendConfig := "  " + th.muted.Render("Specs: project config appears first when present")
 	legend5 := "  " + th.muted.Render("Conflicts: ") +
 		th.remSt.Render("!N") + th.muted.Render(" on rows, ") +
 		th.remSt.Render("N conflicts") + th.muted.Render(" in headers (click for both sources)")
-	for _, leg := range []string{legend1, legend2, legend3, legend4, legend5, legendConfig} {
+	legendOutline := "  " + th.muted.Render("Outline:  ") +
+		th.remSt.Render("✗") + th.muted.Render(" error   ") +
+		th.modSt.Render("!") + th.muted.Render(" warning   ") +
+		th.remSt.Render("⇄") + th.muted.Render(" worktree conflict")
+	for _, leg := range []string{legend1, legend2, legend3, legend4, legend5, legendOutline, legendConfig} {
 		if innerW > 4 && ansi.StringWidth(leg) > innerW {
 			wrapped := strings.Split(ansi.Wordwrap(leg, innerW-2, ""), "\n")
 			for i, wl := range wrapped {

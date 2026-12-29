@@ -87,7 +87,7 @@ func TestCompactDetailClickTargets(t *testing.T) {
 		t.Fatal("wheel over the compact tab bar should cycle tabs")
 	}
 	m = step(t, m, key("]"))
-	m = step(t, m, tea.MouseClickMsg{X: d.viewport.x + 1, Y: d.viewport.y + 1, Button: tea.MouseLeft})
+	m = step(t, m, tea.MouseClickMsg{X: d.viewport.x + 1, Y: d.viewport.y + m.tocRows, Button: tea.MouseLeft})
 	if !m.sel.dragging {
 		t.Fatal("the compact document viewport should accept drag selection")
 	}

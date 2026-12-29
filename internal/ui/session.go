@@ -95,16 +95,19 @@ type sessionState struct {
 	diffs         map[string]diffMsg
 	diffReq       map[string]bool
 
-	tocCollapsed       map[string]bool
-	tocKey             string
-	tocFocused         bool
-	tocSelected        int
-	tocEntries         []tocItem
-	tocRows            int
-	tocPreviousRows    int
-	tocPreviousEntries []tocItem
-	tocAnchors         []tocItem
-	tocPreviousAnchors []tocItem
+	tocCollapsed        map[string]bool
+	tocKey              string
+	tocDefaultCollapsed bool
+	tocFocused          bool
+	tocSelected         int
+	tocReturnY          int
+	tocHasReturn        bool
+	tocEntries          []tocItem
+	tocRows             int
+	tocPreviousRows     int
+	tocPreviousEntries  []tocItem
+	tocAnchors          []tocItem
+	tocPreviousAnchors  []tocItem
 
 	problemCursor     int            // selected row in the Problems tab
 	problemFor        string         // target key problemCursor belongs to

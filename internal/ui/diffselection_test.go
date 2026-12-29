@@ -355,10 +355,11 @@ func TestDragWithNothingToCopyLeavesNoSelection(t *testing.T) {
 			copied = append(copied, s)
 			return nil
 		}
-		if strings.TrimSpace(ansi.Strip(m.docLines[0])) != "" {
-			t.Fatalf("test premise: first markdown row should be blank, got %q", ansi.Strip(m.docLines[0]))
+		blankRow := m.tocRows
+		if strings.TrimSpace(ansi.Strip(m.docLines[blankRow])) != "" {
+			t.Fatalf("test premise: first markdown row should be blank, got %q", ansi.Strip(m.docLines[blankRow]))
 		}
-		m, _ = dragInViewport(t, m, 1, 0, 6, 0)
+		m, _ = dragInViewport(t, m, 1, blankRow, 6, blankRow)
 		if m.sel.hasRange() || m.sel.active {
 			t.Errorf("selection over blank cells should be cleared, got %+v", m.sel)
 		}
