@@ -110,3 +110,110 @@ func TestIndexDirtyDirsUsesDirectoryBoundaries(t *testing.T) {
 		t.Fatalf("dirty directories = %v", dirs)
 	}
 }
+
+func TestViewIndexSpecHistory(t *testing.T) {
+	authDeltaNew := "## ADDED Requirements\n### Requirement: OAuth\nUsers SHALL sign in.\n\n" +
+		"## MODIFIED Requirements\n### Requirement: Session\nUsers SHALL stay signed in.\n"
+	billingDeltaNew := "## ADDED Requirements\n### Requirement: Invoices\nUsers SHALL view invoices.\n\n" +
+		"## REMOVED Requirements\n### Requirement: Legacy\n**Reason**: replaced.\n\n" +
+		"## RENAMED Requirements\n- FROM: `### Requirement: Old`\n- TO: `### Requirement: New`\n"
+	authDeltaOld := "## ADDED Requirements\n### Requirement: Login\nUsers SHALL log in.\n"
+
+	base := t.TempDir()
+	main, linked := filepath.Join(base, "main"), filepath.Join(base, "linked")
+	m := New(Options{Root: main})
+	m = step(t, m, tea.WindowSizeMsg{Width: 140, Height: 40})
+	snap := &spec.Snapshot{
+		Root:   main,
+		Exists: true,
+		Specs: []spec.Spec{
+			{ID: "auth"},
+			{ID: "billing"},
+			{ID: "unused"},
+		},
+		Archive: []spec.Change{
+			{
+				ID:         "2026-09-20-multi-cap",
+				Name:       "multi-cap",
+				Archived:   true,
+				ArchivedOn: "2026-09-20",
+				Summary:    "Touch auth and billing together.",
+				Artifacts: []spec.Artifact{
+					{Kind: spec.KindProposal, Rel: "proposal.md", Content: "# Proposal"},
+					{Kind: spec.KindDelta, Rel: "specs/auth/spec.md", Content: authDeltaNew},
+					{Kind: spec.KindDelta, Rel: "specs/billing/spec.md", Content: billingDeltaNew},
+				},
+			},
+			{
+				ID:         "2026-08-10-init-auth",
+				Name:       "init-auth",
+				Archived:   true,
+				ArchivedOn: "2026-08-10",
+				Summary:    "Initial auth spec.",
+				Artifacts: []spec.Artifact{
+					{Kind: spec.KindDelta, Rel: "specs/auth/spec.md", Content: authDeltaOld},
+				},
+			},
+		},
+	}
+	m = step(t, m, loadedMsg{sessionID: m.id, snap: snap})
+
+	authHistory := m.specHistory("auth")
+	if len(authHistory) != 2 {
+		t.Fatalf("auth history len = %d, want 2: %+v", len(authHistory), authHistory)
+	}
+	if authHistory[0].changeID != "2026-09-20-multi-cap" || authHistory[1].changeID != "2026-08-10-init-auth" {
+		t.Fatalf("auth history order = %+v, want newest first", authHistory)
+	}
+	if authHistory[0].name != "multi-cap" || authHistory[0].archivedOn != "2026-09-20" ||
+		authHistory[0].rel != "specs/auth/spec.md" || authHistory[0].summary != "Touch auth and billing together." {
+		t.Fatalf("auth history[0] metadata = %+v", authHistory[0])
+	}
+	if want := (spec.DeltaStats{Added: 1, Modified: 1}); authHistory[0].deltas != want {
+		t.Fatalf("auth history[0] deltas = %+v, want %+v", authHistory[0].deltas, want)
+	}
+	if want := (spec.DeltaStats{Added: 1}); authHistory[1].deltas != want {
+		t.Fatalf("auth history[1] deltas = %+v, want %+v", authHistory[1].deltas, want)
+	}
+
+	billingHistory := m.specHistory("billing")
+	if len(billingHistory) != 1 {
+		t.Fatalf("billing history len = %d, want 1: %+v", len(billingHistory), billingHistory)
+	}
+	if want := (spec.DeltaStats{Added: 1, Removed: 1, Renamed: 1}); billingHistory[0].deltas != want {
+		t.Fatalf("billing history[0] deltas = %+v, want %+v", billingHistory[0].deltas, want)
+	}
+	if billingHistory[0].rel != "specs/billing/spec.md" {
+		t.Fatalf("billing history[0] rel = %q", billingHistory[0].rel)
+	}
+
+	if got := m.specHistory("unused"); len(got) != 0 {
+		t.Fatalf("unused spec history = %+v, want empty", got)
+	}
+	if got := m.specHistory(spec.ConfigID); len(got) != 0 {
+		t.Fatalf("config history = %+v, want empty", got)
+	}
+
+	// Verify multi-worktree native capability ID resolution.
+	group := gitx.Worktrees{Key: "hist-wt", Roots: []gitx.Worktree{{Root: main}, {Root: linked, Branch: "wt"}}}
+	m = step(t, m, gitMsg{sessionID: m.id, worktrees: group})
+	mainID, linkedID := m.id, m.sessions[1].id
+	m = step(t, m, loadedMsg{sessionID: linkedID, snap: &spec.Snapshot{
+		Root:   linked,
+		Exists: true,
+		Specs:  []spec.Spec{{ID: "auth", Content: "different-content"}},
+	}})
+	for _, origin := range []itemOrigin{
+		{mainID, "auth", panelSpecs},
+		{linkedID, "auth", panelSpecs},
+	} {
+		qID := m.viewID(origin)
+		if qID == "" || qID == "auth" {
+			t.Fatalf("expected qualified worktree spec ID for %+v, got %q", origin, qID)
+		}
+		got := m.specHistory(qID)
+		if len(got) != 2 || got[0].changeID != "2026-09-20-multi-cap" {
+			t.Fatalf("specHistory(%q) = %+v, want 2 entries", qID, got)
+		}
+	}
+}

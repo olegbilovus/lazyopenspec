@@ -56,6 +56,8 @@ func (m Model) helpLines() []string {
 		{"space / y / esc", "anchor, copy, or cancel keyboard selection"},
 		{"drag (main)", "select and auto-copy document text"},
 		{"ctrl+click (main)", "open Markdown link; terminal support varies, browser opens on viewer host"},
+		{"H", "toggle History for the selected spec"},
+		{"enter (History)", "open the archived change's delta in Archive"},
 		{"f", "follow mode: jump to whatever the agents touch next"},
 		{"s", "sort changes by name / most recently edited"},
 		{"z", "zoom main pane"},

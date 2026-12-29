@@ -40,6 +40,7 @@ type tab struct {
 	content string
 
 	problems bool
+	history  bool
 	deletion bool
 	diffPath string
 }
@@ -84,6 +85,9 @@ func (m Model) tabsFor(t target) []tab {
 	if t.panel == panelSpecs {
 		tabs = append([]tab{{key: "spec.md", label: "spec.md", path: t.spec.Path, mod: t.spec.ModTime, content: t.spec.Content}},
 			m.pendingDeltas(t.spec.ID)...)
+		if hs := m.specHistory(t.spec.ID); len(hs) > 0 {
+			tabs = append(tabs, m.historyTab(hs))
+		}
 	} else {
 		tabs = make([]tab, 0, len(t.change.Artifacts)+1)
 		for _, a := range t.change.Artifacts {
@@ -162,7 +166,7 @@ func (m *Model) syncMain() tea.Cmd {
 	if snapshot != nil {
 		state = fmt.Sprint(snapshot.Exists)
 	}
-	contentKey := fmt.Sprintf("%s|%d|%s|%dx%d|%s|%t|%s|%d|%d|%t", viewKey, tb.mod.UnixNano(), dirty, w, vpH, m.theme.name, m.theme.isDark, state, m.problemCursor, m.widthMethod, detail.compact)
+	contentKey := fmt.Sprintf("%s|%d|%s|%dx%d|%s|%t|%s|%d|%d|%d|%t", viewKey, tb.mod.UnixNano(), dirty, w, vpH, m.theme.name, m.theme.isDark, state, m.problemCursor, m.historyCursor, m.widthMethod, detail.compact)
 	if contentKey == m.mainKey && tb.content == m.rawContent && m.vp.Width() == w && m.vp.Height() == vpH {
 		return nil
 	}
@@ -183,6 +187,8 @@ func (m *Model) syncMain() tea.Cmd {
 		content = m.theme.muted.Render("\n  No artifacts yet. Waiting for proposal.md…")
 	case tb.problems:
 		content = m.renderProblems(t, m.problemsFor(t), w, detail.compact)
+	case tb.history:
+		content = m.renderHistory(t, m.specHistory(t.spec.ID), w)
 	case tb.deletion:
 		path := tb.diffPath
 		u := diffx.Unified(path, "/dev/null", tb.content, "", 3)
@@ -199,7 +205,7 @@ func (m *Model) syncMain() tea.Cmd {
 		content = removeLinkMarkers(content, m.widthMethod)
 		selectable = true
 	}
-	if selectable && !m.diffMode && !tb.problems && !tb.deletion {
+	if selectable && !m.diffMode && !tb.problems && !tb.history && !tb.deletion {
 		_, delta := deltaCapability(tb.key)
 		delta = delta || (t.panel == panelSpecs && strings.HasPrefix(tb.key, "Δ "))
 		mainSpec := t.panel == panelSpecs && t.spec.ID != spec.ConfigID && tb.key == "spec.md"

@@ -2,6 +2,8 @@ package ui
 
 import (
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/olegbilovus/lazyopenspec/internal/spec"
 )
 
 func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
@@ -95,6 +97,19 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 				m.setFocus(panelMain)
 			}
 		}
+	case "H":
+		if (m.focus == panelSpecs || m.focus == panelMain) && !m.fromActivity {
+			t := m.target()
+			if t.ok && t.panel == panelSpecs && t.spec.ID != spec.ConfigID && len(m.specHistory(t.spec.ID)) > 0 {
+				m.clearSearchHighlight()
+				if m.onHistoryTab() {
+					m.tabs[t.key()] = "spec.md"
+				} else {
+					m.tabs[t.key()] = historyTabKey
+					m.setFocus(panelMain)
+				}
+			}
+		}
 	case "t":
 		m.openThemesOverlay()
 	case "x":
@@ -116,6 +131,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.setFocus(panelMain)
 		} else if key == "enter" && m.onProblemsTab() {
 			m.openProblem(m.problemCursor)
+		} else if key == "enter" && m.onHistoryTab() {
+			m.openHistoryEntry(m.historyCursor)
 		}
 	case "esc":
 		if m.err != nil {
@@ -262,6 +279,10 @@ func (m *Model) scrollOrMove(delta int) {
 	if m.focus == panelMain {
 		if m.onProblemsTab() {
 			m.moveProblemCursor(delta)
+			return
+		}
+		if m.onHistoryTab() {
+			m.moveHistoryCursor(delta)
 			return
 		}
 		switch {

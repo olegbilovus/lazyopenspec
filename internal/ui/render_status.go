@@ -7,6 +7,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/olegbilovus/lazyopenspec/internal/spec"
 )
 
 func (m Model) renderHeader() string {
@@ -236,6 +238,9 @@ func (m Model) renderFooter() string {
 		if m.onProblemsTab() {
 			hints = []string{hint("enter", "open file"), hint("j/k", "select"), hint("[ ]", "tab")}
 		}
+		if m.onHistoryTab() {
+			hints = []string{hint("enter", "open archive"), hint("j/k", "select"), hint("[ ]", "tab"), hint("H", "spec")}
+		}
 		if m.fromActivity && m.diffMode {
 			if m.diffTotal {
 				hints = append(hints, hint("D", "step"))
@@ -243,7 +248,7 @@ func (m Model) renderFooter() string {
 				hints = append(hints, hint("D", "total"))
 			}
 		}
-		if m.canEdit {
+		if m.canEdit && !m.onHistoryTab() {
 			hints = append(hints, hint("e", "edit"))
 		}
 		if m.keySel.active {
@@ -278,16 +283,34 @@ func (m Model) renderFooter() string {
 	} else if m.focus < numLists {
 		hints = append([]string{hint("/", "filter"), hint("ctrl+f", "search")}, hints...)
 	} else if !m.keySel.active && !m.tocFocused {
-		if m.onProblemsTab() {
+		if m.onProblemsTab() || m.onHistoryTab() {
 			hints = append(hints, hint("ctrl+f", "search"))
 		} else {
 			hints = append([]string{hint("ctrl+f", "search")}, hints...)
 		}
 	}
+	if !m.keySel.active && !m.tocFocused && (m.focus == panelSpecs || (m.focus == panelMain && !m.fromActivity && !m.onHistoryTab())) {
+		t := m.target()
+		if t.ok && t.panel == panelSpecs && t.spec.ID != spec.ConfigID && len(m.specHistory(t.spec.ID)) > 0 {
+			label := "history"
+			if m.onHistoryTab() {
+				label = "spec"
+			}
+			if m.focus == panelMain && m.onProblemsTab() {
+				hints = append(hints, hint("H", label))
+			} else {
+				hints = append([]string{hint("H", label)}, hints...)
+			}
+		}
+	}
 	if !m.keySel.active && !m.tocFocused && (m.focus == panelChanges || m.focus == panelSpecs || (m.focus == panelMain && !m.fromActivity && !m.onProblemsTab())) {
 		t := m.target()
 		if t.ok && (t.panel == panelChanges || t.panel == panelSpecs) && len(m.problemsFor(t))+len(m.conflictsByItem[t.key()]) > 0 {
-			hints = append([]string{hint("p", "problems")}, hints...)
+			if m.focus == panelMain && m.onHistoryTab() {
+				hints = append(hints, hint("p", "problems"))
+			} else {
+				hints = append([]string{hint("p", "problems")}, hints...)
+			}
 		}
 	}
 

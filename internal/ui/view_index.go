@@ -9,10 +9,20 @@ import (
 	"github.com/olegbilovus/lazyopenspec/internal/spec"
 )
 
+type specHistoryEntry struct {
+	changeID   string
+	name       string
+	archivedOn string
+	rel        string
+	summary    string
+	deltas     spec.DeltaStats
+}
+
 type snapshotViewIndex struct {
 	snapshot *spec.Snapshot
 	recent   []spec.Change
-	pending  map[string][]tab // by native capability ID
+	pending  map[string][]tab              // by native capability ID
+	history  map[string][]specHistoryEntry // by native capability ID
 }
 
 func (m *Model) indexViewSnapshot() {
@@ -20,6 +30,7 @@ func (m *Model) indexViewSnapshot() {
 	if m.viewIndex.snapshot != snapshot {
 		m.viewIndex = snapshotViewIndex{snapshot: snapshot}
 		m.indexPendingDeltas()
+		m.indexSpecHistory()
 	}
 	if m.sortRecent && m.viewIndex.recent == nil && snapshot != nil {
 		m.viewIndex.recent = slices.Clone(snapshot.Changes)
@@ -52,6 +63,46 @@ func (m *Model) indexPendingDeltas() {
 		}
 	}
 	m.viewIndex.pending = pending
+}
+
+func (m *Model) indexSpecHistory() {
+	snapshot := m.viewIndex.snapshot
+	if snapshot == nil {
+		return
+	}
+	history := make(map[string][]specHistoryEntry)
+	for _, c := range snapshot.Archive {
+		name := c.Name
+		if name == "" {
+			name = c.ID
+		}
+		for _, a := range c.Artifacts {
+			if a.Kind != spec.KindDelta {
+				continue
+			}
+			capability := a.Capability()
+			if capability == "" {
+				continue
+			}
+			history[capability] = append(history[capability], specHistoryEntry{
+				changeID:   c.ID,
+				name:       name,
+				archivedOn: c.ArchivedOn,
+				rel:        a.Rel,
+				summary:    c.Summary,
+				deltas:     spec.ParseDelta(a.Content),
+			})
+		}
+	}
+	m.viewIndex.history = history
+}
+
+// specHistory lists archived changes whose delta specs targeted specID, newest first.
+func (m Model) specHistory(specID string) []specHistoryEntry {
+	if specID == spec.ConfigID {
+		return nil
+	}
+	return m.viewIndex.history[m.nativeID(specID)]
 }
 
 func (s *sessionState) setGitStatus(status gitx.Status) {

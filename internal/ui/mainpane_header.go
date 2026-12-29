@@ -137,6 +137,14 @@ func (m Model) specHeaderRow3(s spec.Spec, w int) (string, []headerHit) {
 	stats := fmt.Sprintf("%d requirements  %d scenarios", s.Requirements, s.Scenarios)
 	prefix, hits := m.conflictChip(targetKey(panelSpecs, s.ID), w)
 	line3 := " " + prefix + th.muted.Render(stats)
+	if hs := m.specHistory(s.ID); len(hs) > 0 {
+		chip := th.renSt.Render(fmt.Sprintf("History %d", len(hs)))
+		col := lipgloss.Width(line3) + 2
+		if col < w {
+			hits = append(hits, headerHit{x0: col, x1: min(col+lipgloss.Width(chip), w), tabKey: historyTabKey})
+		}
+		line3 += "  " + chip
+	}
 	if pending := m.pendingDeltas(s.ID); len(pending) > 0 {
 		prefix := "  " + th.modSt.Render("Δ pending: ")
 		col := lipgloss.Width(line3) + lipgloss.Width(prefix)

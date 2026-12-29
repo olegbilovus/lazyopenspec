@@ -99,7 +99,7 @@ podman build -t lazyopenspec:local .
 ## What it shows
 
 - **Changes (`[1]`)**: every active change under `openspec/changes/`. `PDST` lights up as `proposal.md`, `design.md`, spec deltas, and `tasks.md` appear. The progress bar counts top-level checkboxes the same way `openspec list` does.
-- **Specs (`[2]`)**: the opened checkout’s project config, when present, followed by main specs with requirement counts. `Δ2` means two active changes have deltas targeting that spec; open the spec and press `]` (or click a pending change name in the header) to read them side by side.
+- **Specs (`[2]`)**: the opened checkout’s project config, when present, followed by main specs with requirement counts. `Δ2` means two active changes have deltas targeting that spec; open the spec and press `]` (or click a pending change name in the header) to read them side by side. Specs touched by archived changes also show a clickable `History N` header chip and `History N` tab (toggled with `H` to open History or return to `spec.md`) listing those archived changes newest-first with dates, per-capability delta counts, and proposal summaries; press `enter` or click an entry to jump straight to its `Δ <capability>` tab in `[3] Archive`.
 - **Archive (`[3]`)**: archived changes, newest first.
 - **Activity (`[4]`)**: grouped file edits with in-memory version history (`v1..vN`), task progress (`tasks 4/10 → 5/10`), requirement count changes, and archives, newest first. Selecting or clicking a file expands its captured versions underneath; `enter` jumps to the item (including automatically re-linked archived changes).
 - **Problems**: a red `✗ N` (errors) or yellow `! N` (warnings only) chip in a change or spec header, `✗N` / `!N` markers on list rows, and a `Problems` tab (`✗ Problems N` or `! Problems N`, opened directly with `p`) list validation problems in files that exist (same rules as `openspec validate`, plus what `openspec archive` would refuse). `j`/`k` select a row and `enter` or a click opens its file. Changes with errors are not counted as "ready to archive". Nothing is reported for work that is merely incomplete, such as a change with only a proposal.
@@ -141,6 +141,7 @@ In Auto mode, the lists stack above the full-width preview at 84 columns or fewe
 | `ctrl+f` | search rendered repository content; use up/down and Enter to open a match |
 | `o`, `j` / `k`, `enter`, `esc` | focus a spec table of contents, move, jump or toggle, and leave |
 | `p` | open Problems for the selected change or spec |
+| `H` | toggle History for the selected spec (opens History or returns to `spec.md`; `enter` or click jumps to the archived change's delta in Archive) |
 | `V`, arrows, `space`, `y`, `esc` | in the main pane, start selection, move the cursor, anchor, copy, and cancel |
 | `d` | toggle GitLab MR-style diff (`git diff HEAD` on Specs/Changes/Archive; version diff on Activity) |
 | `D` | toggle Step / Total diff base in Activity |
@@ -164,7 +165,7 @@ Main and delta specs show a table of contents above the document. Click its head
 For keyboard selection, press `V` in a Markdown or diff preview, move to the start, and press `space` to anchor. Move with the arrows and press `y` to copy. `esc` clears the selection; a second `esc` returns to the list. View changes and live edits also clear it.
 
 **Mouse:**
-- **Left-click** selects panels/rows, switches file/delta tabs or jumps directly to hidden tabs via `‹`/`›` overflow arrows, jumps via header status chips (`✓ proposal`, `✓ specs`, `✗ N` / `! N`, `N conflicts`, etc.), list `!N` conflict badges, and `Δ pending:` links, toggles Activity `[diff: ...]`, or opens the Session Switcher via the header `[active/total]` badge.
+- **Left-click** selects panels/rows, switches file/delta tabs or jumps directly to hidden tabs via `‹`/`›` overflow arrows, jumps via header status chips (`✓ proposal`, `✓ specs`, `History N`, `✗ N` / `! N`, `N conflicts`, etc.), list `!N` conflict badges, and `Δ pending:` links, toggles Activity `[diff: ...]`, or opens the Session Switcher via the header `[active/total]` badge.
 - **Left-click & drag** inside the main pane viewport highlights and auto-copies plain text (`esc` clears the selection). In diff views, both mouse drag and `V` keyboard selection copy only the code text (omitting line numbers, diff signs, and chrome rows, and rejoining soft-wrapped lines cleanly).
 - **Ctrl+left-click** a Markdown link to open a local file in the configured editor or an HTTP(S) link in the default browser. Terminal support for mouse modifiers varies. The browser runs on the machine hosting the viewer, which may be remote over SSH or ttyd.
 - **Mouse wheel** scrolls the pane under the pointer, or cycles tabs when hovering the tab bar.
