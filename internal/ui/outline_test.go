@@ -789,7 +789,7 @@ func TestOutlineIdentityAndSessions(t *testing.T) {
 	m.tocCollapsed[original] = true
 	src := "## Requirements\n### Requirement: A\n"
 	linked := filepath.Join(t.TempDir(), "openspec", "specs", "sample", "spec.md")
-	body := m.renderer.render(linked, time.Time{}, src, 60, m.theme.glamourStyle())
+	body := m.renderer.render(linked, time.Time{}, src, 60, m.theme, mdDocSpec)
 	m.withOutline(body, src, linked, time.Time{}, 60, outlineOptions{mode: outlineMainSpec})
 	if m.tocRows <= 2 || m.tocCollapsed[linked] {
 		t.Fatal("linked worktree inherited collapse")

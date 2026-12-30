@@ -335,13 +335,13 @@ func (m *Model) syncMain() tea.Cmd {
 	var cmd tea.Cmd
 	switch {
 	case snapshot != nil && !snapshot.Exists:
-		content = m.theme.muted.Render(fmt.Sprintf(
+		content = m.theme.mutedItalic.Render(fmt.Sprintf(
 			"\n  No %s/ directory in %s yet.\n  Waiting for one to appear (run `openspec init`).",
 			spec.DirName, m.root))
 	case !t.ok:
-		content = m.theme.muted.Render("\n  Nothing selected.")
+		content = m.theme.mutedItalic.Render("\n  Nothing selected.")
 	case !hasTab:
-		content = m.theme.muted.Render("\n  No artifacts yet. Waiting for proposal.md…")
+		content = m.theme.mutedItalic.Render("\n  No artifacts yet. Waiting for proposal.md…")
 	case tb.problems:
 		content = m.renderProblems(t, m.problemsFor(t), w, detail.compact)
 	case tb.history:
@@ -364,7 +364,7 @@ func (m *Model) syncMain() tea.Cmd {
 		content, rows = renderYAML(tb.content, w, m.theme)
 		selectable = true
 	default:
-		content = m.renderer.render(tb.path, tb.mod, tb.content, w, m.theme.glamourStyle())
+		content = m.renderer.render(tb.path, tb.mod, tb.content, w, m.theme, mainMarkdownKind(t, tb))
 		m.docLinks, m.docSource = renderedLinkSpans(content, m.widthMethod), tb.path
 		content = removeLinkMarkers(content, m.widthMethod)
 		selectable = true
@@ -397,7 +397,7 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 		}
 		u := diffx.Unified("before", headerPath, oldText, newText, 3)
 		if u == "" {
-			content = m.theme.muted.Render(fmt.Sprintf("\n  No differences (%s).", badge))
+			content = m.theme.mutedItalic.Render(fmt.Sprintf("\n  No differences (%s).", badge))
 		} else {
 			content, rows = renderGitLabDiffWithMethod(diffx.Parse(u), headerPath, badge, w, m.theme, m.widthMethod)
 			selectable = true
@@ -407,7 +407,7 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 		selectable = true
 	} else {
 		cachePath := fmt.Sprintf("act:%s:v%d", entry.key, ver.num)
-		content = m.renderer.render(cachePath, ver.time, ver.content, w, m.theme.glamourStyle())
+		content = m.renderer.render(cachePath, ver.time, ver.content, w, m.theme, activityMarkdownKind(entry))
 		m.docLinks, m.docSource = renderedLinkSpans(content, m.widthMethod), entry.source
 		content = removeLinkMarkers(content, m.widthMethod)
 		selectable = true

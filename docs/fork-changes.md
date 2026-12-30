@@ -5,12 +5,16 @@ This document tracks all user-facing features, bug fixes, and infrastructure imp
 
 ---
 
-## Color Themes & Live-Preview Picker (`t`, `--theme`)
+## Color Themes, Palette-Derived Markdown & Semantic Highlighting (`t`, `--theme`)
 
-- **Seven curated built-in themes:** `default` (adaptive emerald/mint), `matte-industrial` (flat gunmetal, warm industrial amber, oxidized sage, muted rust red, brushed steel blue), `catppuccin-mocha`, `tokyo-night`, `gruvbox`, `nord`, and `dracula`.
-- **Inherited terminal background & freshness contrast:** Themes style accents, borders, selection bands, GitLab MR diff tints, and `glamour` markdown styles while inheriting your terminal's own background cleanly across both dark and light terminals, with clear contrast between `<15s` and `<2m` freshness dots across all dark themes.
+- **Eight contrast-verified built-in themes:** `default` (adaptive emerald/mint), `matte-industrial` (flat gunmetal, warm industrial amber, oxidized sage, muted rust red, brushed steel blue), `catppuccin-mocha`, `tokyo-night`, `gruvbox`, `nord`, `dracula`, and `cyber-oled` (OLED noir, electric cyan, neon magenta, cyber mint, and ultraviolet) — each tuned in both dark and light modes for WCAG-safe foreground contrast (`≥ 4.5:1` primary text, `≥ 4.0:1` muted, accent, and semantic status tokens) while preserving clear `<15s` vs `<2m` freshness dot contrast across all dark themes.
+- **TUI chrome typography & inherited terminal background:** Themes inherit your terminal's own background cleanly across both dark and light modes while establishing clear typographic hierarchy: bold active headers, panel titles, active underlined tabs, and high-severity error/conflict badges (`✗ N`, `N conflicts`, `⇄N`), paired with italic proposal summaries, spec purposes, empty-state/clean-diff placeholders, and `@@` diff hunk bars.
+- **Palette-derived Markdown styling for all 16 theme × polarity combinations:** Replaces stock Glamour presets with theme-derived `StyleConfig` palettes (using truecolor Chroma formatting) across all 8 themes in light and dark modes — bold `H1`–`H3`, bold italic `H4` (`#### Scenario:`), italic blockquotes and code comments, bold code keywords/functions/errors, underlined links, and tinted inline code.
+- **OpenSpec semantic Markdown highlighting:**
+  - **`tasks.md`:** Checked tasks (`- [x]` / `- [X]`) display a bold green `✓` marker with dimmed prose across wrapped lines while unchecked `[ ]` items and nested unchecked subtasks stay full contrast.
+  - **Main specs and delta specs:** `## ADDED / MODIFIED / REMOVED / RENAMED Requirements` headings render bold in their corresponding semantic palette colors (`added`, `modified`, `removed`, `renamed`), and normative/scenario keywords (`SHALL`, `MUST`, `SHALL NOT`, `MUST NOT`, `WHEN`, `THEN`, `AND`) are emphasized in bold palette colors outside code blocks, inline code spans, headings, and links — preserving OSC-8 links, table-of-contents row jumps, `Ctrl+F` search alignment, and clean plain-text copy.
 - **CLI & environment configuration:** Set the initial theme via `--theme <name>` or `LAZYOPENSPEC_THEME` (`--theme` takes precedence), with validation exiting with code `2` and listing valid theme names on invalid input. Zero disk persistence keeps `--read-only` container runs completely stateless.
-- **Interactive Theme Picker (`t`):** Displays all themes with inline 5-color swatches (`■ ■ ■ ■ ■`) and active `*` marker, sized to fit cleanly and showing whole priority footer hints at narrow widths. Navigating with `j`/`k`/arrows/mouse wheel live-previews each theme immediately; `enter`, `1`–`7`, or left-click confirms; `esc`, `t`, or clicking outside cancels and reverts.
+- **Interactive Theme Picker (`t`):** Displays all themes with inline 5-color swatches (`■ ■ ■ ■ ■`) and active `*` marker, sized to fit cleanly and showing whole priority footer hints at narrow widths. Navigating with `j`/`k`/arrows/mouse wheel live-previews each theme and its palette-derived Markdown rendering immediately; `enter`, `1`–`8`, or left-click confirms; `esc`, `t`, or clicking outside cancels and reverts.
 
 ---
 

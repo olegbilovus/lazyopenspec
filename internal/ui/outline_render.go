@@ -12,7 +12,7 @@ import (
 
 // outlineRows uses a separate metadata render so markers never enter displayed
 // content, selection, or link handling. OSC hyperlinks have zero display width.
-func (r *mdRenderer) outlineRows(path string, mod time.Time, src string, width int, style string, entries []spec.OutlineEntry, method ansi.Method) map[int]int {
+func (r *mdRenderer) outlineRows(path string, mod time.Time, src string, width int, th theme, kind markdownDocKind, entries []spec.OutlineEntry, method ansi.Method) map[int]int {
 	wanted := make(map[int]bool, len(entries))
 	for _, e := range entries {
 		wanted[e.Line] = true
@@ -40,7 +40,7 @@ func (r *mdRenderer) outlineRows(path string, mod time.Time, src string, width i
 		marker := fmt.Sprintf("[\u200b](toc://%d)", i+1)
 		lines[i] = line[:pos] + marker + line[pos:]
 	}
-	marked := r.render(path+"|outline", mod, strings.Join(lines, "\n"), width, style)
+	marked := r.render(path+"|outline", mod, strings.Join(lines, "\n"), width, th, kind)
 	rows := make(map[int]int, len(entries))
 	row := 0
 	var state byte

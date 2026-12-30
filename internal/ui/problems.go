@@ -43,7 +43,7 @@ func (m Model) problemSegments(ps []spec.Problem) segments {
 	}
 	st := m.theme.modSt
 	if problemMarker(ps) == "✗" {
-		st = m.theme.remSt
+		st = m.theme.errBold
 	}
 	return segments{{st, fmt.Sprintf("%s%d ", problemMarker(ps), len(ps))}}
 }
@@ -60,7 +60,7 @@ func (m Model) problemChip(ps []spec.Problem) string {
 	st := m.theme.modSt
 	for _, p := range ps {
 		if p.Level == spec.LevelError {
-			st = m.theme.remSt
+			st = m.theme.errBold
 			break
 		}
 	}
@@ -123,7 +123,7 @@ func (m *Model) renderProblems(t target, ps []spec.Problem, w int, compact bool)
 	m.problemRows = nil
 	m.problemFirst = make([]int, len(ps)+2*len(cs))
 	if len(m.problemFirst) == 0 {
-		return th.muted.Render("\n  No problems.")
+		return th.mutedItalic.Render("\n  No problems.")
 	}
 	m.problemCursor = min(max(m.problemCursor, 0), len(m.problemFirst)-1)
 
@@ -155,7 +155,7 @@ func (m *Model) renderProblems(t target, ps []spec.Problem, w int, compact bool)
 
 	plain := lipgloss.NewStyle()
 	if len(cs) > 0 && !(compact && len(ps) == 0) {
-		emit(-1, problemPart{" " + plural(len(cs), "conflict"), th.remSt})
+		emit(-1, problemPart{" " + plural(len(cs), "conflict"), th.errBold})
 		emit(-1)
 	}
 	m.renderConflictSources(cs, w, emit)
@@ -177,7 +177,7 @@ func (m *Model) renderProblems(t target, ps []spec.Problem, w int, compact bool)
 		m.problemFirst[i] = len(lines)
 		marker, mst := "!", th.modSt
 		if p.Level == spec.LevelError {
-			marker, mst = "✗", th.remSt
+			marker, mst = "✗", th.errBold
 		}
 		loc := p.Location()
 		if stacked {

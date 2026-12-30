@@ -21,35 +21,31 @@ type themePalette struct {
 }
 
 type themeSpec struct {
-	name         string
-	label        string
-	desc         string
-	glamourDark  string
-	glamourLight string
-	palette      func(isDark bool) themePalette
+	name    string
+	label   string
+	desc    string
+	palette func(isDark bool) themePalette
 }
 
 var builtinThemes = []themeSpec{
 	{
-		name:         DefaultTheme,
-		label:        "Default",
-		desc:         "Adaptive emerald & mint",
-		glamourDark:  "dark",
-		glamourLight: "light",
+		name:  DefaultTheme,
+		label: "Default",
+		desc:  "Adaptive emerald & mint",
 		palette: func(isDark bool) themePalette {
 			ld := lipgloss.LightDark(isDark)
 			return themePalette{
-				accent:       ld(lipgloss.Color("#007F5F"), lipgloss.Color("#5FD7AF")),
-				dim:          ld(lipgloss.Color("#8A8A8A"), lipgloss.Color("#6C6C6C")),
-				faint:        ld(lipgloss.Color("#BCBCBC"), lipgloss.Color("#3A3A3A")),
-				text:         ld(lipgloss.Color("#1C1C1C"), lipgloss.Color("#E4E4E4")),
-				added:        ld(lipgloss.Color("#2E7D32"), lipgloss.Color("#87D75F")),
-				modified:     ld(lipgloss.Color("#B26A00"), lipgloss.Color("#FFD75F")),
-				removed:      ld(lipgloss.Color("#C62828"), lipgloss.Color("#FF5F87")),
-				renamed:      ld(lipgloss.Color("#1565C0"), lipgloss.Color("#5FAFFF")),
+				accent:       ld(lipgloss.Color("#007054"), lipgloss.Color("#4ADEAC")),
+				dim:          ld(lipgloss.Color("#57606A"), lipgloss.Color("#8B949E")),
+				faint:        ld(lipgloss.Color("#C4CCD4"), lipgloss.Color("#444C56")),
+				text:         ld(lipgloss.Color("#1F2328"), lipgloss.Color("#E6EDF3")),
+				added:        ld(lipgloss.Color("#1E6F31"), lipgloss.Color("#7EE787")),
+				modified:     ld(lipgloss.Color("#9A5B00"), lipgloss.Color("#FFD75F")),
+				removed:      ld(lipgloss.Color("#C62828"), lipgloss.Color("#FF7B93")),
+				renamed:      ld(lipgloss.Color("#0F5EC0"), lipgloss.Color("#6CB6FF")),
 				fresh:        ld(lipgloss.Color("#00A86B"), lipgloss.Color("#5FFF87")),
 				warm:         ld(lipgloss.Color("#7FBF9F"), lipgloss.Color("#2F6647")),
-				selBg:        ld(lipgloss.Color("#E0E8E4"), lipgloss.Color("#26323A")),
+				selBg:        ld(lipgloss.Color("#E0EAE5"), lipgloss.Color("#26323A")),
 				docSelBg:     ld(lipgloss.Color("#B8E6D8"), lipgloss.Color("#2A5B50")),
 				docSelFg:     ld(lipgloss.Color("#000000"), lipgloss.Color("#FFFFFF")),
 				diffAddBg:    ld(lipgloss.Color("#E6F6EC"), lipgloss.Color("#163222")),
@@ -57,27 +53,25 @@ var builtinThemes = []themeSpec{
 				diffDelBg:    ld(lipgloss.Color("#FCE8EC"), lipgloss.Color("#3B1820")),
 				diffDelWord:  ld(lipgloss.Color("#F5B8C4"), lipgloss.Color("#6B2736")),
 				diffHunkBg:   ld(lipgloss.Color("#EAF1FA"), lipgloss.Color("#1B2838")),
-				diffHeaderBg: ld(lipgloss.Color("#EFEFEF"), lipgloss.Color("#22272E")),
+				diffHeaderBg: ld(lipgloss.Color("#EEF1F4"), lipgloss.Color("#22272E")),
 			}
 		},
 	},
 	{
-		name:         "matte-industrial",
-		label:        "Matte Industrial",
-		desc:         "Flat gunmetal, warm amber & oxidized sage",
-		glamourDark:  "dark",
-		glamourLight: "light",
+		name:  "matte-industrial",
+		label: "Matte Industrial",
+		desc:  "Flat gunmetal, warm amber & oxidized sage",
 		palette: func(isDark bool) themePalette {
 			ld := lipgloss.LightDark(isDark)
 			return themePalette{
-				accent:       ld(lipgloss.Color("#A85D0A"), lipgloss.Color("#E09F3E")),
-				dim:          ld(lipgloss.Color("#686E76"), lipgloss.Color("#7A8088")),
-				faint:        ld(lipgloss.Color("#B5B9BF"), lipgloss.Color("#3E434A")),
-				text:         ld(lipgloss.Color("#22252A"), lipgloss.Color("#D8D6D0")),
-				added:        ld(lipgloss.Color("#3D6B43"), lipgloss.Color("#7FA67C")),
-				modified:     ld(lipgloss.Color("#9A6300"), lipgloss.Color("#D9A441")),
-				removed:      ld(lipgloss.Color("#A6382E"), lipgloss.Color("#C95D52")),
-				renamed:      ld(lipgloss.Color("#3B627A"), lipgloss.Color("#7C9CB0")),
+				accent:       ld(lipgloss.Color("#9A5200"), lipgloss.Color("#E6A845")),
+				dim:          ld(lipgloss.Color("#5B616A"), lipgloss.Color("#8C939C")),
+				faint:        ld(lipgloss.Color("#B8BDC4"), lipgloss.Color("#454B53")),
+				text:         ld(lipgloss.Color("#22252A"), lipgloss.Color("#DCDAD4")),
+				added:        ld(lipgloss.Color("#326138"), lipgloss.Color("#8BB887")),
+				modified:     ld(lipgloss.Color("#8F5900"), lipgloss.Color("#E0AC48")),
+				removed:      ld(lipgloss.Color("#A63026"), lipgloss.Color("#DF7065")),
+				renamed:      ld(lipgloss.Color("#2F5870"), lipgloss.Color("#88AEC4")),
 				fresh:        ld(lipgloss.Color("#C46E0B"), lipgloss.Color("#E8AA42")),
 				warm:         ld(lipgloss.Color("#8F6A3B"), lipgloss.Color("#7D5D2E")),
 				selBg:        ld(lipgloss.Color("#E3E1DB"), lipgloss.Color("#2A2E33")),
@@ -93,20 +87,18 @@ var builtinThemes = []themeSpec{
 		},
 	},
 	{
-		name:         "catppuccin-mocha",
-		label:        "Catppuccin Mocha",
-		desc:         "Soft mauve, sapphire & mint pastels",
-		glamourDark:  "dark",
-		glamourLight: "light",
+		name:  "catppuccin-mocha",
+		label: "Catppuccin Mocha",
+		desc:  "Soft mauve, sapphire & mint pastels",
 		palette: func(isDark bool) themePalette {
 			ld := lipgloss.LightDark(isDark)
 			return themePalette{
 				accent:       ld(lipgloss.Color("#8839EF"), lipgloss.Color("#CBA6F7")),
-				dim:          ld(lipgloss.Color("#6C6F85"), lipgloss.Color("#7F849C")),
+				dim:          ld(lipgloss.Color("#5C5F77"), lipgloss.Color("#9399B2")),
 				faint:        ld(lipgloss.Color("#BCC0CC"), lipgloss.Color("#45475A")),
 				text:         ld(lipgloss.Color("#4C4F69"), lipgloss.Color("#CDD6F4")),
-				added:        ld(lipgloss.Color("#40A02B"), lipgloss.Color("#A6E3A1")),
-				modified:     ld(lipgloss.Color("#DF8E1D"), lipgloss.Color("#F9E2AF")),
+				added:        ld(lipgloss.Color("#2E7D20"), lipgloss.Color("#A6E3A1")),
+				modified:     ld(lipgloss.Color("#B56B00"), lipgloss.Color("#F9E2AF")),
 				removed:      ld(lipgloss.Color("#D20F39"), lipgloss.Color("#F38BA8")),
 				renamed:      ld(lipgloss.Color("#1E66F5"), lipgloss.Color("#89B4FA")),
 				fresh:        ld(lipgloss.Color("#179299"), lipgloss.Color("#94E2D5")),
@@ -124,21 +116,19 @@ var builtinThemes = []themeSpec{
 		},
 	},
 	{
-		name:         "tokyo-night",
-		label:        "Tokyo Night",
-		desc:         "Deep indigo blue, cyan & rose",
-		glamourDark:  "tokyo-night",
-		glamourLight: "light",
+		name:  "tokyo-night",
+		label: "Tokyo Night",
+		desc:  "Deep indigo blue, cyan & rose",
 		palette: func(isDark bool) themePalette {
 			ld := lipgloss.LightDark(isDark)
 			return themePalette{
 				accent:       ld(lipgloss.Color("#34548A"), lipgloss.Color("#7AA2F7")),
-				dim:          ld(lipgloss.Color("#6C6E75"), lipgloss.Color("#787C99")),
-				faint:        ld(lipgloss.Color("#B4B5B9"), lipgloss.Color("#3B4261")),
+				dim:          ld(lipgloss.Color("#61677A"), lipgloss.Color("#8990B3")),
+				faint:        ld(lipgloss.Color("#B4B5B9"), lipgloss.Color("#414868")),
 				text:         ld(lipgloss.Color("#343B58"), lipgloss.Color("#C0CAF5")),
 				added:        ld(lipgloss.Color("#485E30"), lipgloss.Color("#9ECE6A")),
-				modified:     ld(lipgloss.Color("#8F5E15"), lipgloss.Color("#E0AF68")),
-				removed:      ld(lipgloss.Color("#8C4351"), lipgloss.Color("#F7768E")),
+				modified:     ld(lipgloss.Color("#8C5A0B"), lipgloss.Color("#E0AF68")),
+				removed:      ld(lipgloss.Color("#9E2F44"), lipgloss.Color("#F7768E")),
 				renamed:      ld(lipgloss.Color("#0F4B6E"), lipgloss.Color("#7DCFFF")),
 				fresh:        ld(lipgloss.Color("#166775"), lipgloss.Color("#73DACA")),
 				warm:         ld(lipgloss.Color("#568B8E"), lipgloss.Color("#41727A")),
@@ -155,20 +145,18 @@ var builtinThemes = []themeSpec{
 		},
 	},
 	{
-		name:         "gruvbox",
-		label:        "Gruvbox",
-		desc:         "Retro warm orange, olive & aqua",
-		glamourDark:  "dark",
-		glamourLight: "light",
+		name:  "gruvbox",
+		label: "Gruvbox",
+		desc:  "Retro warm orange, olive & aqua",
 		palette: func(isDark bool) themePalette {
 			ld := lipgloss.LightDark(isDark)
 			return themePalette{
 				accent:       ld(lipgloss.Color("#AF3A03"), lipgloss.Color("#FE8019")),
-				dim:          ld(lipgloss.Color("#7C6F64"), lipgloss.Color("#928374")),
+				dim:          ld(lipgloss.Color("#665C54"), lipgloss.Color("#A89984")),
 				faint:        ld(lipgloss.Color("#BDAE93"), lipgloss.Color("#504945")),
 				text:         ld(lipgloss.Color("#3C3836"), lipgloss.Color("#EBDBB2")),
-				added:        ld(lipgloss.Color("#79740E"), lipgloss.Color("#B8BB26")),
-				modified:     ld(lipgloss.Color("#B57614"), lipgloss.Color("#FABD2F")),
+				added:        ld(lipgloss.Color("#6B680A"), lipgloss.Color("#B8BB26")),
+				modified:     ld(lipgloss.Color("#9E6300"), lipgloss.Color("#FABD2F")),
 				removed:      ld(lipgloss.Color("#9D0006"), lipgloss.Color("#FB4934")),
 				renamed:      ld(lipgloss.Color("#076678"), lipgloss.Color("#83A598")),
 				fresh:        ld(lipgloss.Color("#427B58"), lipgloss.Color("#8EC07C")),
@@ -186,21 +174,19 @@ var builtinThemes = []themeSpec{
 		},
 	},
 	{
-		name:         "nord",
-		label:        "Nord",
-		desc:         "Arctic frost cyan, polar slate & aurora",
-		glamourDark:  "dark",
-		glamourLight: "light",
+		name:  "nord",
+		label: "Nord",
+		desc:  "Arctic frost cyan, polar slate & aurora",
 		palette: func(isDark bool) themePalette {
 			ld := lipgloss.LightDark(isDark)
 			return themePalette{
 				accent:       ld(lipgloss.Color("#2E6F88"), lipgloss.Color("#88C0D0")),
-				dim:          ld(lipgloss.Color("#677286"), lipgloss.Color("#7B88A1")),
+				dim:          ld(lipgloss.Color("#566175"), lipgloss.Color("#8D9BB3")),
 				faint:        ld(lipgloss.Color("#B8C1D1"), lipgloss.Color("#4C566A")),
 				text:         ld(lipgloss.Color("#2E3440"), lipgloss.Color("#ECEFF4")),
-				added:        ld(lipgloss.Color("#4F7A4A"), lipgloss.Color("#A3BE8C")),
-				modified:     ld(lipgloss.Color("#A37B2C"), lipgloss.Color("#EBCB8B")),
-				removed:      ld(lipgloss.Color("#A43F49"), lipgloss.Color("#BF616A")),
+				added:        ld(lipgloss.Color("#436D3E"), lipgloss.Color("#A3BE8C")),
+				modified:     ld(lipgloss.Color("#8F6516"), lipgloss.Color("#EBCB8B")),
+				removed:      ld(lipgloss.Color("#A33742"), lipgloss.Color("#D8727C")),
 				renamed:      ld(lipgloss.Color("#3E6288"), lipgloss.Color("#81A1C1")),
 				fresh:        ld(lipgloss.Color("#3C8D82"), lipgloss.Color("#8FBCBB")),
 				warm:         ld(lipgloss.Color("#6D9B99"), lipgloss.Color("#5E81AC")),
@@ -217,20 +203,18 @@ var builtinThemes = []themeSpec{
 		},
 	},
 	{
-		name:         "dracula",
-		label:        "Dracula",
-		desc:         "High-contrast purple, cyan & vibrant green",
-		glamourDark:  "dracula",
-		glamourLight: "light",
+		name:  "dracula",
+		label: "Dracula",
+		desc:  "High-contrast purple, cyan & vibrant green",
 		palette: func(isDark bool) themePalette {
 			ld := lipgloss.LightDark(isDark)
 			return themePalette{
 				accent:       ld(lipgloss.Color("#7C4DFF"), lipgloss.Color("#BD93F9")),
-				dim:          ld(lipgloss.Color("#6B7290"), lipgloss.Color("#6272A4")),
+				dim:          ld(lipgloss.Color("#5A6282"), lipgloss.Color("#8696C7")),
 				faint:        ld(lipgloss.Color("#B9BECD"), lipgloss.Color("#44475A")),
 				text:         ld(lipgloss.Color("#282A36"), lipgloss.Color("#F8F8F2")),
-				added:        ld(lipgloss.Color("#1E8E4A"), lipgloss.Color("#50FA7B")),
-				modified:     ld(lipgloss.Color("#A67C00"), lipgloss.Color("#F1FA8C")),
+				added:        ld(lipgloss.Color("#1B7D40"), lipgloss.Color("#50FA7B")),
+				modified:     ld(lipgloss.Color("#8E6700"), lipgloss.Color("#F1FA8C")),
 				removed:      ld(lipgloss.Color("#C92A2A"), lipgloss.Color("#FF5555")),
 				renamed:      ld(lipgloss.Color("#0B7285"), lipgloss.Color("#8BE9FD")),
 				fresh:        ld(lipgloss.Color("#129947"), lipgloss.Color("#50FA7B")),
@@ -244,6 +228,35 @@ var builtinThemes = []themeSpec{
 				diffDelWord:  ld(lipgloss.Color("#F7B9B9"), lipgloss.Color("#6E2B38")),
 				diffHunkBg:   ld(lipgloss.Color("#E3F3F7"), lipgloss.Color("#213244")),
 				diffHeaderBg: ld(lipgloss.Color("#EFEFF5"), lipgloss.Color("#313444")),
+			}
+		},
+	},
+	{
+		name:  "cyber-oled",
+		label: "Cyber OLED",
+		desc:  "OLED noir, electric cyan & neon magenta",
+		palette: func(isDark bool) themePalette {
+			ld := lipgloss.LightDark(isDark)
+			return themePalette{
+				accent:       ld(lipgloss.Color("#006B8F"), lipgloss.Color("#00F0FF")),
+				dim:          ld(lipgloss.Color("#4E5D73"), lipgloss.Color("#7E8FA6")),
+				faint:        ld(lipgloss.Color("#C2CDDB"), lipgloss.Color("#2D3B4E")),
+				text:         ld(lipgloss.Color("#0B101B"), lipgloss.Color("#F0F6FC")),
+				added:        ld(lipgloss.Color("#007A4B"), lipgloss.Color("#00FF9C")),
+				modified:     ld(lipgloss.Color("#9A6500"), lipgloss.Color("#FFD300")),
+				removed:      ld(lipgloss.Color("#C41455"), lipgloss.Color("#FF3877")),
+				renamed:      ld(lipgloss.Color("#6E2CF2"), lipgloss.Color("#B97CFF")),
+				fresh:        ld(lipgloss.Color("#008F57"), lipgloss.Color("#00FF9C")),
+				warm:         ld(lipgloss.Color("#5CA889"), lipgloss.Color("#1E6B52")),
+				selBg:        ld(lipgloss.Color("#E3F4FA"), lipgloss.Color("#0A1622")),
+				docSelBg:     ld(lipgloss.Color("#BCEBFF"), lipgloss.Color("#0D3B4C")),
+				docSelFg:     ld(lipgloss.Color("#0B101B"), lipgloss.Color("#FFFFFF")),
+				diffAddBg:    ld(lipgloss.Color("#E4F9F0"), lipgloss.Color("#051F16")),
+				diffAddWord:  ld(lipgloss.Color("#ADEBD0"), lipgloss.Color("#0D4A33")),
+				diffDelBg:    ld(lipgloss.Color("#FCE6EE"), lipgloss.Color("#260714")),
+				diffDelWord:  ld(lipgloss.Color("#F5B3CA"), lipgloss.Color("#59122E")),
+				diffHunkBg:   ld(lipgloss.Color("#EFE8FE"), lipgloss.Color("#140D26")),
+				diffHeaderBg: ld(lipgloss.Color("#EEF3F9"), lipgloss.Color("#0B0F17")),
 			}
 		},
 	},
