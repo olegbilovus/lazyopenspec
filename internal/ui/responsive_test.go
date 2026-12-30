@@ -59,6 +59,20 @@ func TestCompactStatusControls(t *testing.T) {
 	if got := ansi.Strip(m.renderFooter()); !strings.Contains(got, "reload failed") {
 		t.Fatalf("expected error feedback, got %q", got)
 	}
+
+	// Ultra-narrow compact status header switches conflicts to ⇄N alongside ✗N errors.
+	m = step(t, m, tea.WindowSizeMsg{Width: 28, Height: 16})
+	narrowHeader, _, _ := m.renderHeaderWithPill()
+	plainNarrow := ansi.Strip(narrowHeader)
+	if w := ansi.StringWidth(narrowHeader); w > 28 {
+		t.Fatalf("ultra-narrow header width = %d > 28: %q", w, plainNarrow)
+	}
+	if !strings.Contains(plainNarrow, "⇄3") || !strings.Contains(plainNarrow, "✗1") {
+		t.Fatalf("ultra-narrow header = %q, want ⇄3 and ✗1", plainNarrow)
+	}
+	if strings.Contains(plainNarrow, "!3") {
+		t.Fatalf("ultra-narrow header still used !3 for conflicts: %q", plainNarrow)
+	}
 }
 
 func TestCompactDetailClickTargets(t *testing.T) {

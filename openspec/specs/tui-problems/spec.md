@@ -6,7 +6,7 @@ Defines how the viewer surfaces validation diagnostics and linked worktree confl
 ## Requirements
 
 ### Requirement: Validation indicators
-Changes and Specs SHALL show validation counts as `✗N` on rows and `✗ N` on detail headers when any problem is an error, or `!N` and `! N` for warnings only, using the corresponding severity style. Clean items and Archive rows SHALL have no validation marker. Help SHALL explain the chip. The status header SHALL show nonzero error totals across active changes and main specs and count only changes with all tasks complete and no errors as ready to archive.
+Changes and Specs SHALL show clickable validation counts as `✗N` on rows and `✗ N` in headers when any problem is an error, or `!N` and `! N` for warnings only. Clicking a row or header marker SHALL focus `Main` and open `Problems`. Clean items and Archive rows SHALL have no marker. Help SHALL explain the markers, and the status header SHALL show nonzero error totals and exclude errored changes from ready to archive.
 
 #### Scenario: Chip on a change with problems
 - **WHEN** a change has one validation error and one warning
@@ -29,6 +29,11 @@ Changes and Specs SHALL show validation counts as `✗N` on rows and `✗ N` on 
 #### Scenario: Spec with only warnings
 - **WHEN** a main spec has one warning and no errors
 - **THEN** its row in the Specs list shows `!1`
+
+#### Scenario: Clicking a list-row validation marker opens Problems
+- **WHEN** the user left-clicks a `✗N` or `!N` validation marker on a Changes or Specs list row
+- **THEN** the viewer selects that row, focuses the main pane, and opens its Problems tab
+- **AND** clicking non-badge cells on the same row selects the row without switching to Problems
 
 #### Scenario: Clean items
 - **WHEN** a change or spec has no problems

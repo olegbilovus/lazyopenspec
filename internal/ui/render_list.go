@@ -181,7 +181,7 @@ func (m Model) renderRow(p panelID, i, w int, sel, active bool) string {
 			markStyle lipgloss.Style
 		)
 		if p == panelChanges {
-			right, mark, markStyle, _, _ = m.listRowRight(p, i, w)
+			right, mark, markStyle, _ = m.listRowRight(p, i, w)
 		} else {
 			right = m.changeListRight(p, c, w)
 			mark = m.fileSession(c.Dir).dirtyDirs[c.Dir]
@@ -205,7 +205,7 @@ func (m Model) renderRow(p panelID, i, w int, sel, active bool) string {
 			break
 		}
 		pt.put(m.freshStyle(s.ModTime), m.freshDot(s.ModTime))
-		right, mark, markStyle, _, _ := m.listRowRight(p, i, w)
+		right, mark, markStyle, _ := m.listRowRight(p, i, w)
 		label := m.nativeID(s.ID)
 		if origin := m.fileSession(s.Path).branchLabel(); m.repositoryView != nil && origin != "" {
 			label += " [" + origin + "]"

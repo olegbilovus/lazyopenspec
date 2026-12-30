@@ -157,7 +157,7 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 		m.clampAll()
 		m.setFocus(p)
 		if item {
-			m.clickListConflict(p, content, mouse.X)
+			m.clickListDiagnostic(p, content, mouse.X)
 		}
 		return
 	}
