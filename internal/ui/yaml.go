@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/lexers"
+	"github.com/alecthomas/chroma/v3"
+	"github.com/alecthomas/chroma/v3/lexers"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -44,14 +44,14 @@ func lexYAMLLines(normalized string) ([][]yamlSpan, bool) {
 	if lexer == nil {
 		return nil, false
 	}
-	tokens, err := lexer.Tokenise(&chroma.TokeniseOptions{State: "root"}, normalized)
+	tokens, err := lexer.Tokenise(normalized, chroma.WithState("root"))
 	if err != nil {
 		return nil, false
 	}
 	var raw strings.Builder
 	lines := [][]yamlSpan{{}}
 	pos := 0
-	for token := tokens(); token != chroma.EOF; token = tokens() {
+	for token := range tokens {
 		// Some Chroma YAML rules emit duplicate indentation after block scalars.
 		// Ignore tokens that do not match the next source bytes; the final check
 		// falls back to plain text if the remaining tokens cannot cover the file.
