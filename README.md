@@ -14,7 +14,7 @@ changes, task progress, spec deltas, and version diffs update live as files land
 
 - **Multi-session directory switcher (`x`) & linked Git worktrees** — track multiple repositories at once from the CLI or add/close directories on the fly with background polling and unread badges, and view linked Git worktrees together with source branches and cross-worktree conflict detection.
 - **Live validation problems & conflict review (`p`)** — surface in-process validation errors/warnings and cross-worktree requirement/scenario conflicts in headers, list rows, and a unified `Problems` tab without shelling out to the `openspec` CLI.
-- **Built-in color themes, palette-derived Markdown & semantic highlighting (`t` / `--theme`)** — switch between 8 contrast-verified light/dark themes (`default`, `matte-industrial`, `catppuccin-mocha`, `tokyo-night`, `gruvbox`, `nord`, `dracula`, `cyber-oled`) via `--theme`, `LAZYOPENSPEC_THEME`, or the live-preview `t` Theme Picker; Markdown headings, links, blockquotes, and syntax-highlighted code blocks derive directly from the active palette, with OpenSpec semantic highlighting for `tasks.md` (bold green `✓` + dimmed completed prose vs full-contrast `[ ]` items), delta operation headings (`ADDED`/`MODIFIED`/`REMOVED`/`RENAMED`), and normative/scenario keywords (`SHALL`, `MUST`, `WHEN`, `THEN`, `AND`).
+- **Built-in color themes, optional OLED pure-black background, palette-derived Markdown & semantic highlighting (`t` / `--theme` / `--oled-black`)** — switch between 8 contrast-verified light/dark themes (`default`, `matte-industrial`, `catppuccin-mocha`, `tokyo-night`, `gruvbox`, `nord`, `dracula`, `cyber`) via `--theme`, `LAZYOPENSPEC_THEME`, or the live-preview `t` Theme Picker (plus an opt-in `#000000` OLED pure-black background via `--oled-black`, `LAZYOPENSPEC_OLED`, or `b` inside the Theme Picker); Markdown headings, links, blockquotes, and syntax-highlighted code blocks derive directly from the active palette, with OpenSpec semantic highlighting for `tasks.md` (bold green `✓` + dimmed completed prose vs full-contrast `[ ]` items), delta operation headings (`ADDED`/`MODIFIED`/`REMOVED`/`RENAMED`), and normative/scenario keywords (`SHALL`, `MUST`, `WHEN`, `THEN`, `AND`).
 - **Activity version history, semantic delta diffs & branch diffs (`d` / `D`)** — inspect expandable `v1..vN` file snapshots in Activity, cycle diff bases outside Activity (`vs HEAD`, semantic `vs specs/<cap>/spec.md` on active delta tabs, and lock-free `vs <base>` branch merge-base diffs via `D` or clicking `[diff: ...]`), and read word-wrapped GitLab MR-style diffs with dual line numbers, inline word highlights, and exact code-only copying.
 - **Keyboard & mouse selection (`V`) and clickable header controls** — drag-select or use keyboard selection (`V`) to copy text directly inside the main pane (`y` to copy), and click file tabs, `‹`/`›` overflow arrows, status chips, conflict badges, or pending delta links.
 - **Docker / Podman support & SLSA-attested releases** — run isolated with `--read-only --network none` against local repos or agent sandbox volumes, with SLSA-verified binaries and multi-arch GHCR images.
@@ -50,6 +50,7 @@ lazyopenspec ~/code/repo        # point at a specific repo
 lazyopenspec ~/code/a ~/code/b  # watch multiple repos; press x to switch sessions
 lazyopenspec --follow           # jump to whatever agents touch next
 lazyopenspec --theme matte-industrial  # choose a built-in color theme (or set $LAZYOPENSPEC_THEME)
+lazyopenspec --oled-black       # paint a pure #000000 OLED black background across all themes (or set $LAZYOPENSPEC_OLED=1)
 lazyopenspec --portrait always  # stack panels above the main pane: auto (default), always, never
 lazyopenspec --interval 1s      # use a fixed polling interval
 lazyopenspec --version          # print version and exit
@@ -110,9 +111,9 @@ A bright `●` marks files edited in the last 15 seconds and a dim `●` the las
 
 ## Modes & Layouts
 
-### Color themes, typography & semantic Markdown (`t` / `--theme`)
+### Color themes, typography & semantic Markdown (`t` / `--theme` / `--oled-black`)
 
-Choose from 8 contrast-verified built-in themes (`default`, `matte-industrial`, `catppuccin-mocha`, `tokyo-night`, `gruvbox`, `nord`, `dracula`, `cyber-oled`) in both dark and light modes using `--theme <name>`, `LAZYOPENSPEC_THEME`, or press `t` in the TUI to open the **Theme Picker** with color swatches and live preview (`j`/`k` previews, `enter`/`1`–`8`/click confirms, `esc`/`t` reverts). Every theme drives both TUI chrome typography (bold headers/tabs/error badges, italic summaries/purposes/empty states/`@@` diff hunk headers) and palette-derived Markdown rendering (bold `H1`–`H3`, bold italic `H4`, italic blockquotes and code comments, bold code keywords/functions, underlined links). OpenSpec artifacts get semantic highlighting outside code spans/blocks: `tasks.md` renders checked items with a bold green `✓` and dimmed wrapped prose so unchecked `[ ]` items stand out, delta specs tint `## ADDED / MODIFIED / REMOVED / RENAMED Requirements` headings in semantic palette colors, and specs emphasize `SHALL`, `MUST`, `SHALL NOT`, `MUST NOT`, `WHEN`, `THEN`, and `AND`.
+Choose from 8 contrast-verified built-in themes (`default`, `matte-industrial`, `catppuccin-mocha`, `tokyo-night`, `gruvbox`, `nord`, `dracula`, `cyber`) in both dark and light modes using `--theme <name>`, `LAZYOPENSPEC_THEME`, or press `t` in the TUI to open the **Theme Picker** with color swatches and live preview (`j`/`k` previews, `b` toggles an opt-in pure `#000000` OLED black background across all themes, `enter`/`1`–`8`/click confirms, `esc`/`t` reverts). Pass `--oled-black` (or set `LAZYOPENSPEC_OLED=1`) to launch directly with the `#000000` OLED backdrop, which forces dark-palette contrast on light terminals while preserving explicit selection, diff, banner, and inline-code backgrounds. Every theme drives both TUI chrome typography (bold headers/tabs/error badges, italic summaries/purposes/empty states/`@@` diff hunk headers) and palette-derived Markdown rendering (bold `H1`–`H3`, bold italic `H4`, italic blockquotes and code comments, bold code keywords/functions, underlined links). OpenSpec artifacts get semantic highlighting outside code spans/blocks: `tasks.md` renders checked items with a bold green `✓` and dimmed wrapped prose so unchecked `[ ]` items stand out, delta specs tint `## ADDED / MODIFIED / REMOVED / RENAMED Requirements` headings in semantic palette colors, and specs emphasize `SHALL`, `MUST`, `SHALL NOT`, `MUST NOT`, `WHEN`, `THEN`, and `AND`.
 
 ### Multi-session tracking (`x`)
 
@@ -147,7 +148,7 @@ In Auto mode, the lists stack above the full-width preview at 84 columns or fewe
 | `d` | toggle GitLab MR-style diff (`vs HEAD` by default outside Activity; version diff on Activity) |
 | `D` | cycle diff base (`vs HEAD` / semantic `vs main spec` / `vs base branch`) outside Activity; toggle Step / Total in Activity |
 | `x` | open session switcher (multi-directory tracking) |
-| `t` | open color theme picker (live preview) |
+| `t` | open color theme picker (live preview, `b` toggles OLED pure-black background) |
 | `f` | toggle follow mode |
 | `s` | sort Changes by name or most recently edited |
 | `z` | zoom the main pane |

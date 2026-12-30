@@ -2,14 +2,16 @@ package ui
 
 import (
 	"image/color"
+	"math"
 
 	"charm.land/lipgloss/v2"
 )
 
 // theme holds every style the UI uses, resolved for a chosen theme and terminal polarity.
 type theme struct {
-	name   string
-	isDark bool
+	name      string
+	isDark    bool
+	oledBlack bool
 
 	accent, dim, faint, text          color.Color
 	added, modified, removed, renamed color.Color
@@ -32,16 +34,46 @@ type theme struct {
 	diffHunkBar, diffHeaderBar              lipgloss.Style
 }
 
+func scaleColorRGB(c color.Color, factor float64) color.Color {
+	if c == nil {
+		return nil
+	}
+	r, g, b, _ := c.RGBA()
+	scale := func(v uint32) uint8 {
+		n := math.Round(float64(v>>8) * factor)
+		if n < 0 {
+			return 0
+		}
+		if n > 255 {
+			return 255
+		}
+		return uint8(n)
+	}
+	return color.RGBA{R: scale(r), G: scale(g), B: scale(b), A: 0xff}
+}
+
 func newTheme(isDark bool) theme {
 	return newThemeByName(DefaultTheme, isDark)
 }
 
 func newThemeByName(name string, isDark bool) theme {
+	return newThemeWithOLED(name, isDark, false)
+}
+
+func newThemeWithOLED(name string, isDark, oledBlack bool) theme {
 	spec := builtinThemes[themeIndexByName(name)]
 	p := spec.palette(isDark)
+	if oledBlack && spec.name != "cyber" {
+		p.selBg = scaleColorRGB(p.selBg, 0.50)
+		p.diffHeaderBg = scaleColorRGB(p.diffHeaderBg, 0.50)
+		p.diffAddBg = scaleColorRGB(p.diffAddBg, 0.70)
+		p.diffDelBg = scaleColorRGB(p.diffDelBg, 0.70)
+		p.diffHunkBg = scaleColorRGB(p.diffHunkBg, 0.70)
+	}
 	t := theme{
 		name:         spec.name,
 		isDark:       isDark,
+		oledBlack:    oledBlack,
 		accent:       p.accent,
 		dim:          p.dim,
 		faint:        p.faint,
@@ -98,22 +130,36 @@ func (t theme) glamourStyle() string {
 	if name == "" {
 		name = DefaultTheme
 	}
+	mode := "light"
 	if t.isDark {
-		return name + ":dark"
+		mode = "dark"
 	}
-	return name + ":light"
+	if t.oledBlack {
+		return name + ":" + mode + ":oled"
+	}
+	return name + ":" + mode
+}
+
+func (m Model) effectiveDark() bool {
+	return m.isDark || m.oledBlack
 }
 
 func (m *Model) applyTheme(name string) {
+	m.applyAppearance(name, m.oledBlack)
+}
+
+func (m *Model) applyAppearance(name string, oledBlack bool) {
 	norm, ok := NormalizeTheme(name)
 	if !ok {
 		norm = DefaultTheme
 	}
-	if m.themeName == norm && m.theme.name == norm && m.theme.isDark == m.isDark {
+	effDark := m.isDark || oledBlack
+	if m.themeName == norm && m.oledBlack == oledBlack && m.theme.name == norm && m.theme.isDark == effDark && m.theme.oledBlack == oledBlack {
 		return
 	}
 	m.themeName = norm
-	m.theme = newThemeByName(norm, m.isDark)
+	m.oledBlack = oledBlack
+	m.theme = newThemeWithOLED(norm, effDark, oledBlack)
 	for _, s := range m.sessions {
 		s.mainKey = ""
 	}

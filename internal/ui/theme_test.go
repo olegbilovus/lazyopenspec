@@ -19,7 +19,7 @@ func TestAllThemesValidInLightAndDark(t *testing.T) {
 	if len(names) != 8 {
 		t.Fatalf("ThemeNames() = %v (len %d), want 8 themes", names, len(names))
 	}
-	want := []string{"default", "matte-industrial", "catppuccin-mocha", "tokyo-night", "gruvbox", "nord", "dracula", "cyber-oled"}
+	want := []string{"default", "matte-industrial", "catppuccin-mocha", "tokyo-night", "gruvbox", "nord", "dracula", "cyber"}
 	for i, w := range want {
 		if names[i] != w {
 			t.Errorf("ThemeNames()[%d] = %q, want %q", i, names[i], w)
@@ -61,7 +61,7 @@ func TestThemePickerLivePreviewConfirmAndCancel(t *testing.T) {
 		t.Fatalf("live preview failed: themeName=%q theme.name=%q", m.themeName, m.theme.name)
 	}
 	overlay := ansi.Strip(m.View().Content)
-	if !strings.Contains(overlay, "Themes (8)") || !strings.Contains(overlay, "matte-industrial") || !strings.Contains(overlay, "cyber-oled") || !strings.Contains(overlay, "■") {
+	if !strings.Contains(overlay, "Themes (8)") || !strings.Contains(overlay, "matte-industrial") || !strings.Contains(overlay, "cyber") || !strings.Contains(overlay, "■") {
 		t.Fatalf("theme picker overlay missing expected content:\n%s", overlay)
 	}
 	// Centered modal keeps the underlying panels visible for live preview.
@@ -86,7 +86,7 @@ func TestThemePickerLivePreviewConfirmAndCancel(t *testing.T) {
 		t.Fatalf("after confirm: showThemes=%v themeName=%q", m.showThemes, m.themeName)
 	}
 
-	// Quick-jump via number key 6 -> nord, and 8 -> cyber-oled.
+	// Quick-jump via number key 6 -> nord, and 8 -> cyber.
 	m = step(t, m, key("t"))
 	m = step(t, m, key("6"))
 	if m.showThemes || m.themeName != "nord" {
@@ -94,7 +94,7 @@ func TestThemePickerLivePreviewConfirmAndCancel(t *testing.T) {
 	}
 	m = step(t, m, key("t"))
 	m = step(t, m, key("8"))
-	if m.showThemes || m.themeName != "cyber-oled" {
+	if m.showThemes || m.themeName != "cyber" {
 		t.Fatalf("after quick-jump 8: showThemes=%v themeName=%q", m.showThemes, m.themeName)
 	}
 
@@ -336,17 +336,31 @@ func TestThemePickerFooterHintsResponsive(t *testing.T) {
 		return lines[len(lines)-2]
 	}
 
-	// 60x16: priority hints fit whole with no ellipsis.
+	// 60x16: priority hints fit whole with no ellipsis, advertising the b OLED toggle.
 	mNarrow := fixtureModel(t, 60, 16)
 	mNarrow = step(t, mNarrow, key("t"))
-	narrow := hintLine(mNarrow.renderThemesOverlay(mNarrow.themeModalRect()))
+	narrowModal := mNarrow.renderThemesOverlay(mNarrow.themeModalRect())
+	narrow := hintLine(narrowModal)
 	if strings.Contains(narrow, "…") {
 		t.Fatalf("60x16 theme picker footer truncated mid-token: %q", narrow)
 	}
-	for _, want := range []string{"enter apply", "1-8 pick", "j/k preview", "esc/t cancel"} {
+	for _, want := range []string{"enter apply", "1-8 pick", "b oled: off", "esc/t cancel"} {
 		if !strings.Contains(narrow, want) {
 			t.Errorf("60x16 theme picker footer %q missing %q", narrow, want)
 		}
+	}
+	// Toggling b on 60x16 updates footer to "b oled: on" and title to "OLED black" without truncation.
+	mNarrow = step(t, mNarrow, key("b"))
+	narrowOnModal := ansi.Strip(mNarrow.renderThemesOverlay(mNarrow.themeModalRect()))
+	narrowOn := hintLine(narrowOnModal)
+	if strings.Contains(narrowOn, "…") {
+		t.Fatalf("60x16 OLED-on theme picker footer truncated mid-token: %q", narrowOn)
+	}
+	if !strings.Contains(narrowOn, "b oled: on") {
+		t.Errorf("60x16 OLED-on theme picker footer %q missing %q", narrowOn, "b oled: on")
+	}
+	if !strings.Contains(narrowOnModal, "Themes (8) · OLED black") {
+		t.Errorf("60x16 OLED-on theme picker title missing OLED black indicator:\n%s", narrowOnModal)
 	}
 
 	// 140x40: full wide hints render intact.
@@ -356,9 +370,297 @@ func TestThemePickerFooterHintsResponsive(t *testing.T) {
 	if strings.Contains(wide, "…") {
 		t.Fatalf("140x40 theme picker footer truncated: %q", wide)
 	}
-	for _, want := range []string{"j/k preview", "enter/click apply", "1-8 pick", "esc/t cancel"} {
+	for _, want := range []string{"j/k preview", "enter/click apply", "1-8 pick", "b oled: off", "esc/t cancel"} {
 		if !strings.Contains(wide, want) {
 			t.Errorf("140x40 theme picker footer %q missing %q", wide, want)
 		}
+	}
+}
+
+func TestApplyBlackBackground(t *testing.T) {
+	tests := []struct {
+		name  string
+		line  string
+		width int
+		want  string
+	}{
+		{
+			name:  "empty line padded to width",
+			line:  "",
+			width: 5,
+			want:  oledBlackBgSGR + "     \x1b[0m",
+		},
+		{
+			name:  "reset 0m re-applies oled black",
+			line:  "\x1b[38;2;255;0;0mhi\x1b[0m!",
+			width: 5,
+			want:  oledBlackBgSGR + "\x1b[38;2;255;0;0mhi\x1b[0m" + oledBlackBgSGR + "!  \x1b[0m",
+		},
+		{
+			name:  "empty reset m re-applies oled black",
+			line:  "\x1b[1mhi\x1b[m!",
+			width: 4,
+			want:  oledBlackBgSGR + "\x1b[1mhi\x1b[m" + oledBlackBgSGR + "! \x1b[0m",
+		},
+		{
+			name:  "49m default background reset re-applies oled black",
+			line:  "\x1b[48;2;10;20;30mhi\x1b[49m!",
+			width: 4,
+			want:  oledBlackBgSGR + "\x1b[48;2;10;20;30mhi\x1b[49m" + oledBlackBgSGR + "! \x1b[0m",
+		},
+		{
+			name:  "explicit background preserved and trailing padding gets oled black",
+			line:  "\x1b[48;2;10;20;30mhi",
+			width: 5,
+			want:  oledBlackBgSGR + "\x1b[48;2;10;20;30mhi" + oledBlackBgSGR + "   \x1b[0m",
+		},
+		{
+			name:  "foreground 38;2;0;49;255 does not trigger reset over explicit bg",
+			line:  "\x1b[48;2;10;20;30m\x1b[38;2;0;49;255mhi\x1b[0m",
+			width: 4,
+			want:  oledBlackBgSGR + "\x1b[48;2;10;20;30m\x1b[38;2;0;49;255mhi\x1b[0m" + oledBlackBgSGR + "  \x1b[0m",
+		},
+		{
+			name:  "256-color fg 38;5;0 and underline 58;2;0;49;255 do not trigger reset",
+			line:  "\x1b[48;2;10;20;30m\x1b[38;5;0;58;2;0;49;255mab\x1b[0m",
+			width: 2,
+			want:  oledBlackBgSGR + "\x1b[48;2;10;20;30m\x1b[38;5;0;58;2;0;49;255mab\x1b[0m" + oledBlackBgSGR + "\x1b[0m",
+		},
+		{
+			name:  "colon subparams 48:2 preserved and 38:2:0:49:255 not reset",
+			line:  "\x1b[48:2:10:20:30m\x1b[38:2:0:49:255mhi",
+			width: 4,
+			want:  oledBlackBgSGR + "\x1b[48:2:10:20:30m\x1b[38:2:0:49:255mhi" + oledBlackBgSGR + "  \x1b[0m",
+		},
+		{
+			name:  "combined reset then explicit bg keeps explicit bg",
+			line:  "\x1b[0;48;2;10;20;30mhi",
+			width: 2,
+			want:  oledBlackBgSGR + "\x1b[0;48;2;10;20;30mhi\x1b[0m",
+		},
+	}
+
+	for _, wm := range []ansi.Method{ansi.WcWidth, ansi.GraphemeWidth} {
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				got := applyBlackBackground(tc.line, tc.width, wm)
+				if got != tc.want {
+					t.Errorf("applyBlackBackground(%q, %d) =\n  %q\nwant:\n  %q", tc.line, tc.width, got, tc.want)
+				}
+				if w := cellWidth(got, wm); w != tc.width {
+					t.Errorf("cellWidth(out) = %d, want %d", w, tc.width)
+				}
+			})
+		}
+	}
+}
+
+func TestOLEDBlackViewDimensionsAndSGR(t *testing.T) {
+	// Default (oledBlack=false) does not emit the forced pure-black canvas fill.
+	mOff := fixtureModel(t, 100, 30)
+	if strings.Contains(mOff.View().Content, oledBlackBgSGR) {
+		t.Fatal("default mode unexpectedly emitted pure-black OLED background SGR")
+	}
+
+	for _, size := range [][2]int{{160, 45}, {80, 24}, {60, 16}, {20, 5}, {3, 2}, {1, 1}} {
+		m := fixtureModel(t, size[0], size[1])
+		m.applyAppearance(DefaultTheme, true)
+		lines := strings.Split(m.View().Content, "\n")
+		if len(lines) != size[1] {
+			t.Fatalf("%dx%d OLED on: %d lines, want %d", size[0], size[1], len(lines), size[1])
+		}
+		for i, l := range lines {
+			if !strings.HasPrefix(l, oledBlackBgSGR) {
+				t.Errorf("%dx%d line %d missing leading OLED black SGR: %q", size[0], size[1], i, l)
+			}
+			if !strings.HasSuffix(l, "\x1b[0m") {
+				t.Errorf("%dx%d line %d missing trailing reset SGR: %q", size[0], size[1], i, l)
+			}
+			if w := cellWidth(l, m.widthMethod); w != size[0] {
+				t.Errorf("%dx%d line %d width = %d, want %d", size[0], size[1], i, w, size[0])
+			}
+		}
+	}
+}
+
+func TestOLEDBlackLightTerminalPolarityOverrideAndRestore(t *testing.T) {
+	m := fixtureModel(t, 120, 40)
+	// Terminal reports light background.
+	m = step(t, m, tea.BackgroundColorMsg{Color: color.White})
+	if m.isDark || m.effectiveDark() || m.theme.isDark {
+		t.Fatalf("expected light mode before OLED: isDark=%v eff=%v theme.isDark=%v", m.isDark, m.effectiveDark(), m.theme.isDark)
+	}
+
+	// Opening Theme Picker and pressing b forces dark polarity while remembering m.isDark=false.
+	m = step(t, m, key("t"))
+	m = step(t, m, key("b"))
+	if !m.oledBlack || m.isDark || !m.effectiveDark() || !m.theme.isDark {
+		t.Fatalf("OLED on light terminal should force dark palette: oled=%v isDark=%v eff=%v theme.isDark=%v",
+			m.oledBlack, m.isDark, m.effectiveDark(), m.theme.isDark)
+	}
+	// Confirming with enter keeps OLED black and dark palette.
+	m = step(t, m, key("enter"))
+	if !m.oledBlack || !m.theme.isDark {
+		t.Fatalf("after enter confirm: oled=%v theme.isDark=%v", m.oledBlack, m.theme.isDark)
+	}
+
+	// Another light BackgroundColorMsg while OLED is active must keep dark palette.
+	m = step(t, m, tea.BackgroundColorMsg{Color: color.White})
+	if m.isDark || !m.theme.isDark {
+		t.Fatalf("BackgroundColorMsg during OLED should keep dark palette: isDark=%v theme.isDark=%v", m.isDark, m.theme.isDark)
+	}
+
+	// Disabling OLED black restores the light terminal's light palette.
+	m = step(t, m, key("t"))
+	m = step(t, m, key("b"))
+	m = step(t, m, key("enter"))
+	if m.oledBlack || m.isDark || m.effectiveDark() || m.theme.isDark {
+		t.Fatalf("OLED off should restore light palette: oled=%v isDark=%v eff=%v theme.isDark=%v",
+			m.oledBlack, m.isDark, m.effectiveDark(), m.theme.isDark)
+	}
+}
+
+func TestThemePickerOLEDToggleConfirmAndRevert(t *testing.T) {
+	m := fixtureModel(t, 120, 40)
+
+	// Open Theme Picker, press b -> live preview enables OLED black and updates view.
+	m = step(t, m, key("t"))
+	m = step(t, m, key("b"))
+	if !m.oledBlack {
+		t.Fatal("expected oledBlack=true after pressing b in theme picker")
+	}
+	view := m.View().Content
+	if !strings.Contains(view, oledBlackBgSGR) {
+		t.Fatal("expected live preview frame to include pure-black OLED SGR")
+	}
+	if !strings.Contains(ansi.Strip(view), "Themes (8) · OLED black") {
+		t.Fatalf("expected title indicator 'Themes (8) · OLED black' in view")
+	}
+
+	// Cancel with esc -> reverts both theme and OLED black.
+	m = step(t, m, key("j")) // move to matte-industrial
+	m = step(t, m, key("esc"))
+	if m.showThemes || m.oledBlack || m.themeName != DefaultTheme {
+		t.Fatalf("esc should revert both theme and OLED: show=%v oled=%v theme=%q", m.showThemes, m.oledBlack, m.themeName)
+	}
+
+	// Cancel with t -> reverts OLED black.
+	m = step(t, m, key("t"))
+	m = step(t, m, key("b"))
+	m = step(t, m, key("t"))
+	if m.showThemes || m.oledBlack {
+		t.Fatalf("t should cancel and revert OLED: show=%v oled=%v", m.showThemes, m.oledBlack)
+	}
+
+	// Cancel with outside click -> reverts OLED black.
+	m = step(t, m, key("t"))
+	m = step(t, m, key("b"))
+	m = step(t, m, tea.MouseClickMsg{X: 1, Y: 2, Button: tea.MouseLeft})
+	if m.showThemes || m.oledBlack {
+		t.Fatalf("outside click should cancel and revert OLED: show=%v oled=%v", m.showThemes, m.oledBlack)
+	}
+
+	// Confirm with enter -> keeps chosen theme and OLED black.
+	m = step(t, m, key("t"))
+	m = step(t, m, key("b"))
+	m = step(t, m, key("j")) // matte-industrial
+	m = step(t, m, key("enter"))
+	if m.showThemes || !m.oledBlack || m.themeName != "matte-industrial" {
+		t.Fatalf("enter confirm failed: show=%v oled=%v theme=%q", m.showThemes, m.oledBlack, m.themeName)
+	}
+
+	// Confirm with number key 8 -> keeps OLED state toggled off + selects cyber.
+	m = step(t, m, key("t"))
+	m = step(t, m, key("b")) // toggle off
+	m = step(t, m, key("8"))
+	if m.showThemes || m.oledBlack || m.themeName != "cyber" {
+		t.Fatalf("number key 8 confirm failed: show=%v oled=%v theme=%q", m.showThemes, m.oledBlack, m.themeName)
+	}
+
+	// Confirm with click -> keeps OLED toggled on + selects clicked theme.
+	m = step(t, m, key("t"))
+	m = step(t, m, key("b")) // toggle on
+	r := m.themeModalRect()
+	m = step(t, m, tea.MouseClickMsg{X: r.x + 5, Y: r.y + 3, Button: tea.MouseLeft}) // row 1 = matte-industrial
+	if m.showThemes || !m.oledBlack || m.themeName != "matte-industrial" {
+		t.Fatalf("click confirm failed: show=%v oled=%v theme=%q", m.showThemes, m.oledBlack, m.themeName)
+	}
+}
+
+func TestOLEDBlackSurfaceToning(t *testing.T) {
+	for _, spec := range builtinThemes {
+		base := newThemeByName(spec.name, true)
+		off := newThemeWithOLED(spec.name, true, false)
+		oled := newThemeWithOLED(spec.name, true, true)
+
+		if off.oledBlack {
+			t.Errorf("%s: newThemeWithOLED(..., false) set oledBlack=true", spec.name)
+		}
+		if colorHex(off.selBg) != colorHex(base.selBg) ||
+			colorHex(off.diffHeaderBg) != colorHex(base.diffHeaderBg) ||
+			colorHex(off.diffAddBg) != colorHex(base.diffAddBg) ||
+			colorHex(off.diffDelBg) != colorHex(base.diffDelBg) ||
+			colorHex(off.diffHunkBg) != colorHex(base.diffHunkBg) ||
+			off.glamourStyle() != base.glamourStyle() {
+			t.Errorf("%s: non-OLED theme changed between newThemeByName and newThemeWithOLED(..., false)", spec.name)
+		}
+
+		wantStyle := spec.name + ":dark:oled"
+		if !oled.oledBlack || oled.glamourStyle() != wantStyle {
+			t.Errorf("%s: OLED theme oledBlack=%v glamourStyle=%q, want true / %q", spec.name, oled.oledBlack, oled.glamourStyle(), wantStyle)
+		}
+
+		if spec.name == "cyber" {
+			if colorHex(oled.selBg) != colorHex(base.selBg) ||
+				colorHex(oled.diffHeaderBg) != colorHex(base.diffHeaderBg) ||
+				colorHex(oled.diffAddBg) != colorHex(base.diffAddBg) ||
+				colorHex(oled.diffDelBg) != colorHex(base.diffDelBg) ||
+				colorHex(oled.diffHunkBg) != colorHex(base.diffHunkBg) {
+				t.Errorf("cyber native OLED surfaces should remain untouched: selBg %s->%s diffHeaderBg %s->%s",
+					colorHex(base.selBg), colorHex(oled.selBg), colorHex(base.diffHeaderBg), colorHex(oled.diffHeaderBg))
+			}
+			continue
+		}
+
+		checkScaled := func(field string, orig, got color.Color, factor float64) {
+			t.Helper()
+			want := scaleColorRGB(orig, factor)
+			if colorHex(got) != colorHex(want) {
+				t.Errorf("%s.%s OLED = %s, want %s (scaled %.2f from %s)", spec.name, field, colorHex(got), colorHex(want), factor, colorHex(orig))
+			}
+			origL := relativeLuminance(orig)
+			gotL := relativeLuminance(got)
+			if gotL >= origL || gotL <= 0 {
+				t.Errorf("%s.%s OLED luminance %.4f not strictly between 0 and base %.4f", spec.name, field, gotL, origL)
+			}
+		}
+
+		checkScaled("selBg", base.selBg, oled.selBg, 0.50)
+		checkScaled("diffHeaderBg", base.diffHeaderBg, oled.diffHeaderBg, 0.50)
+		checkScaled("diffAddBg", base.diffAddBg, oled.diffAddBg, 0.70)
+		checkScaled("diffDelBg", base.diffDelBg, oled.diffDelBg, 0.70)
+		checkScaled("diffHunkBg", base.diffHunkBg, oled.diffHunkBg, 0.70)
+	}
+
+	// Verify Model.New and applyAppearance rebuild m.theme and invalidate mainKey when toggling OLED black.
+	mInit := New(Options{Theme: "dracula", OLEDBlack: true})
+	if !mInit.theme.oledBlack || colorHex(mInit.theme.selBg) != colorHex(newThemeWithOLED("dracula", true, true).selBg) {
+		t.Fatalf("New(OLEDBlack:true) did not build OLED-toned theme: oled=%v selBg=%s", mInit.theme.oledBlack, colorHex(mInit.theme.selBg))
+	}
+
+	m := fixtureModel(t, 120, 40)
+	m.applyTheme("dracula")
+	m.mainKey = "cached-md"
+	baseSel := colorHex(m.theme.selBg)
+
+	m.applyAppearance("dracula", true)
+	if !m.theme.oledBlack || colorHex(m.theme.selBg) == baseSel || m.mainKey != "" {
+		t.Fatalf("applyAppearance(oled=true) failed: oled=%v selBg=%s (base %s) mainKey=%q", m.theme.oledBlack, colorHex(m.theme.selBg), baseSel, m.mainKey)
+	}
+
+	m.mainKey = "cached-oled-md"
+	m.applyAppearance("dracula", false)
+	if m.theme.oledBlack || colorHex(m.theme.selBg) != baseSel || m.mainKey != "" {
+		t.Fatalf("applyAppearance(oled=false) failed: oled=%v selBg=%s (want %s) mainKey=%q", m.theme.oledBlack, colorHex(m.theme.selBg), baseSel, m.mainKey)
 	}
 }

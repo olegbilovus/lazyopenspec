@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -67,4 +68,75 @@ func TestResolveTheme(t *testing.T) {
 	if _, err := resolveTheme("neon-vapor", ""); err == nil {
 		t.Fatal("expected error for unknown theme name")
 	}
+}
+
+func TestResolveOLEDBlack(t *testing.T) {
+	tests := []struct {
+		name    string
+		flagSet bool
+		flagVal bool
+		envVal  string
+		want    bool
+		wantErr bool
+	}{
+		{name: "default off", want: false},
+		{name: "flag on", flagSet: true, flagVal: true, want: true},
+		{name: "env 1", envVal: "1", want: true},
+		{name: "env true", envVal: "true", want: true},
+		{name: "env trimmed true", envVal: "  TRUE  ", want: true},
+		{name: "env 0", envVal: "0", want: false},
+		{name: "env false", envVal: "false", want: false},
+		{name: "explicit flag false overrides env 1", flagSet: true, flagVal: false, envVal: "1", want: false},
+		{name: "explicit flag true overrides invalid env", flagSet: true, flagVal: true, envVal: "maybe", want: true},
+		{name: "invalid env rejected", envVal: "maybe", wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := resolveOLEDBlack(tc.flagSet, tc.flagVal, tc.envVal)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("resolveOLEDBlack(%v, %v, %q) = (%v, nil), want error", tc.flagSet, tc.flagVal, tc.envVal, got)
+				}
+				if !strings.Contains(err.Error(), "LAZYOPENSPEC_OLED") {
+					t.Errorf("error %q should mention LAZYOPENSPEC_OLED", err.Error())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("resolveOLEDBlack(%v, %v, %q) unexpected error: %v", tc.flagSet, tc.flagVal, tc.envVal, err)
+			}
+			if got != tc.want {
+				t.Errorf("resolveOLEDBlack(%v, %v, %q) = %v, want %v", tc.flagSet, tc.flagVal, tc.envVal, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseArgsOLEDFlagVisit(t *testing.T) {
+	check := func(args []string, envVal string, want bool) {
+		t.Helper()
+		fs := flag.NewFlagSet("test", flag.ContinueOnError)
+		oledFlag := fs.Bool("oled-black", false, "")
+		if _, err := parseArgs(args, fs); err != nil {
+			t.Fatalf("parseArgs(%v): %v", args, err)
+		}
+		visited := false
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "oled-black" {
+				visited = true
+			}
+		})
+		got, err := resolveOLEDBlack(visited, *oledFlag, envVal)
+		if err != nil {
+			t.Fatalf("resolveOLEDBlack(%v, %v, %q): %v", visited, *oledFlag, envVal, err)
+		}
+		if got != want {
+			t.Errorf("args=%v env=%q -> %v, want %v", args, envVal, got, want)
+		}
+	}
+
+	check([]string{"/repo"}, "", false)
+	check([]string{"/repo", "--oled-black"}, "", true)
+	check([]string{"/repo"}, "1", true)
+	check([]string{"/repo", "--oled-black=false"}, "1", false)
 }

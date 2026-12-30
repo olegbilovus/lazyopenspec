@@ -15,16 +15,18 @@ func (m *Model) openThemesOverlay() {
 	m.showSessions = false
 	m.showHelp = false
 	m.prevTheme = m.themeName
+	m.prevOLEDBlack = m.oledBlack
 	m.themeCursor = themeIndexByName(m.themeName)
 	m.clampThemeCursor()
 }
 
 func (m *Model) closeThemesOverlay(revert bool) {
 	if revert && m.prevTheme != "" {
-		m.applyTheme(m.prevTheme)
+		m.applyAppearance(m.prevTheme, m.prevOLEDBlack)
 	}
 	m.showThemes = false
 	m.prevTheme = ""
+	m.prevOLEDBlack = false
 }
 
 func themeModalPreferredWidth() int {
@@ -107,6 +109,8 @@ func (m *Model) handleThemeKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.themeCursor = max(len(builtinThemes)-1, 0)
 		m.clampThemeCursor()
 		m.previewThemeAtCursor()
+	case "b":
+		m.applyAppearance(m.themeName, !m.oledBlack)
 	case "enter", "l", "right":
 		m.previewThemeAtCursor()
 		m.closeThemesOverlay(false)
@@ -148,7 +152,13 @@ func (m Model) renderThemesOverlay(r rect) string {
 	th := m.theme
 	w := max(r.w-2, 0)
 	h := max(r.h-2, 0)
-	title := th.title.Render(fmt.Sprintf("Themes (%d)", len(builtinThemes)))
+	titleText := fmt.Sprintf("Themes (%d)", len(builtinThemes))
+	if m.oledBlack {
+		if withOLED := titleText + " · OLED black"; lipgloss.Width(withOLED)+2 <= w {
+			titleText = withOLED
+		}
+	}
+	title := th.title.Render(titleText)
 	footer := th.muted.Render(fmt.Sprintf("%d of %d", m.themeCursor+1, len(builtinThemes)))
 
 	listH := m.themeListHeight()
@@ -164,16 +174,23 @@ func (m Model) renderThemesOverlay(r rect) string {
 	rows = append(rows, "")
 	hint := func(k, d string) string { return th.key.Render(k) + " " + th.keyDesc.Render(d) }
 	pickRange := fmt.Sprintf("1-%d", len(builtinThemes))
+	oledState := "off"
+	if m.oledBlack {
+		oledState = "on"
+	}
+	oledHint := hint("b", "oled: "+oledState)
 	anchor := hint("esc/t", "cancel")
 	full := []string{
 		hint("j/k", "preview"),
 		hint("enter/click", "apply"),
 		hint(pickRange, "pick"),
+		oledHint,
 		anchor,
 	}
 	priority := []string{
 		hint("enter", "apply"),
 		hint(pickRange, "pick"),
+		oledHint,
 		hint("j/k", "preview"),
 	}
 	rows = append(rows, fitModalHints(full, priority, anchor, w))
@@ -220,7 +237,7 @@ func overlayAt(bg, modal string, bodyW, bodyH, x, y, modalW int, wm ansi.Method)
 func (m Model) renderThemeRow(i, w int) string {
 	th := m.theme
 	spec := builtinThemes[i]
-	p := spec.palette(m.isDark)
+	p := spec.palette(m.effectiveDark())
 	sel := i == m.themeCursor
 	pt := &painter{bg: sel, th: th, w: w, wm: m.widthMethod}
 
