@@ -103,6 +103,9 @@ type Model struct {
 	showThemes    bool
 	themeCursor   int
 	themeOffset   int
+	showLinks     bool
+	linkCursor    int
+	linkOffset    int
 	prevTheme     string
 	prevOLEDBlack bool
 	portraitMode  PortraitMode
@@ -270,6 +273,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 		m.clampAll()
 		m.clampSessionCursor()
 		m.clampThemeCursor()
+		m.clampLinkCursor()
 		m.clampHelpOffset()
 
 	case tea.BackgroundColorMsg:
@@ -452,8 +456,8 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 	case tea.MouseClickMsg:
 		if handled, cmd := m.handleLinkClick(msg); handled {
 			cmds = append(cmds, cmd)
-		} else {
-			m.handleClick(msg)
+		} else if cmd := m.handleClick(msg); cmd != nil {
+			cmds = append(cmds, cmd)
 		}
 
 	case tea.MouseMotionMsg:

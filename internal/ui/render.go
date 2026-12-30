@@ -38,6 +38,9 @@ func (m Model) render() string {
 	case m.search.open:
 		r := m.searchRect()
 		body = overlayAt(body, m.renderSearch(r), g.body.w, g.body.h, r.x-g.body.x, r.y-g.body.y, r.w, m.widthMethod)
+	case m.showLinks:
+		r := m.linkModalRect()
+		body = overlayAt(body, m.renderLinkPicker(r), g.body.w, g.body.h, r.x-g.body.x, r.y-g.body.y, r.w, m.widthMethod)
 	case m.showThemes:
 		r := m.themeModalRect()
 		body = overlayAt(body, m.renderThemesOverlay(r), g.body.w, g.body.h, r.x-g.body.x, r.y-g.body.y, r.w, m.widthMethod)

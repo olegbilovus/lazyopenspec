@@ -147,6 +147,16 @@ func (s *sessionState) recordActivity(prev, next *spec.Snapshot, events []spec.E
 						if s.activeActivity.key == oldKey {
 							s.activeActivity.key = newKey
 						}
+						for j := range s.navBack {
+							if s.navBack[j].fromActivity && s.navBack[j].activeActivity.key == oldKey {
+								s.navBack[j].activeActivity.key = newKey
+							}
+						}
+						for j := range s.navForward {
+							if s.navForward[j].fromActivity && s.navForward[j].activeActivity.key == oldKey {
+								s.navForward[j].activeActivity.key = newKey
+							}
+						}
 						if anchor != nil && anchor.key == oldKey {
 							anchor.key = newKey
 						}

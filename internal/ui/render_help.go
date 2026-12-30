@@ -13,6 +13,7 @@ func (m *Model) openHelpOverlay() {
 		m.closeThemesOverlay(true)
 	}
 	m.closeSessionsOverlay()
+	m.showLinks = false
 	m.showHelp = true
 	m.helpOffset = 0
 	m.clampHelpOffset()
@@ -56,7 +57,9 @@ func (m Model) helpLines() []string {
 		{"V / arrows", "start keyboard selection and move cursor"},
 		{"space / y / esc", "anchor, copy, or cancel keyboard selection"},
 		{"drag (main)", "select and auto-copy document text"},
-		{"ctrl+click (main)", "open Markdown link; terminal support varies, browser opens on viewer host"},
+		{"L", "open Link Picker for rendered Markdown links"},
+		{"backspace / ctrl+o", "back in link history (alt+left back, alt+right forward)"},
+		{"ctrl+click (main)", "open Markdown link (in-app or editor/browser; terminal varies)"},
 		{"H", "toggle History for the selected spec"},
 		{"enter (History)", "open the archived change's delta in Archive"},
 		{"f", "follow mode: jump to whatever the agents touch next"},

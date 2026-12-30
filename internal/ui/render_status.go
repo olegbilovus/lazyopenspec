@@ -229,6 +229,12 @@ func (m Model) renderFooter() string {
 	switch m.focus {
 	case panelMain:
 		hints = []string{hint("j/k", "scroll"), hint("[ ]", "tab"), hint("d", "diff")}
+		if len(m.navBack) > 0 {
+			hints = append([]string{hint("backspace", "back")}, hints...)
+		}
+		if len(m.docLinkItems) > 0 && !m.diffMode && !m.onProblemsTab() && !m.onHistoryTab() {
+			hints = append([]string{hint("L", "links")}, hints...)
+		}
 		if m.tocKey != "" {
 			hints = append([]string{hint("o", "contents"), hint("O", "toggle")}, hints...)
 		}
@@ -237,9 +243,15 @@ func (m Model) renderFooter() string {
 		}
 		if m.onProblemsTab() {
 			hints = []string{hint("enter", "open file"), hint("j/k", "select"), hint("[ ]", "tab")}
+			if len(m.navBack) > 0 {
+				hints = append(hints, hint("backspace", "back"))
+			}
 		}
 		if m.onHistoryTab() {
 			hints = []string{hint("enter", "open archive"), hint("j/k", "select"), hint("[ ]", "tab"), hint("H", "spec")}
+			if len(m.navBack) > 0 {
+				hints = append(hints, hint("backspace", "back"))
+			}
 		}
 		if m.fromActivity && m.diffMode {
 			if m.diffTotal {
@@ -285,6 +297,9 @@ func (m Model) renderFooter() string {
 		}
 		if m.focus == panelChanges {
 			hints = append(hints, hint("s", "sort"))
+		}
+		if len(m.navBack) > 0 {
+			hints = append(hints, hint("backspace", "back"))
 		}
 	}
 	if m.tocFocused {

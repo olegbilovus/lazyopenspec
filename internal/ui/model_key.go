@@ -7,6 +7,9 @@ import (
 )
 
 func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
+	if m.showLinks {
+		return m.handleLinkPickerKey(msg)
+	}
 	if m.showThemes {
 		return m.handleThemeKey(msg)
 	}
@@ -115,6 +118,18 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	case "t":
 		m.openThemesOverlay()
+	case "L":
+		if !m.tocFocused && !m.keySel.active {
+			m.openLinkPicker()
+		}
+	case "backspace", "ctrl+o", "alt+left":
+		if !m.tocFocused && !m.keySel.active {
+			return m.navigateBack()
+		}
+	case "alt+right":
+		if !m.tocFocused && !m.keySel.active {
+			return m.navigateForward()
+		}
 	case "x":
 		m.openSessionsOverlay()
 	case "tab":

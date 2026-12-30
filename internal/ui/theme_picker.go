@@ -14,6 +14,7 @@ func (m *Model) openThemesOverlay() {
 	m.showThemes = true
 	m.showSessions = false
 	m.showHelp = false
+	m.showLinks = false
 	m.prevTheme = m.themeName
 	m.prevOLEDBlack = m.oledBlack
 	m.themeCursor = themeIndexByName(m.themeName)
