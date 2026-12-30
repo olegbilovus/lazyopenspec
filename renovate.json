@@ -16,9 +16,9 @@
       "groupName": "go dependencies (non-major)"
     },
     {
-      "description": "Hold chroma/v3 until charm.land/glamour moves off chroma/v2",
+      "description": "Hold goldmark/v2 until charm.land/glamour moves off goldmark v1",
       "matchManagers": ["gomod"],
-      "matchPackageNames": ["github.com/alecthomas/chroma/v2"],
+      "matchPackageNames": ["github.com/yuin/goldmark"],
       "matchUpdateTypes": ["major"],
       "enabled": false
     },
