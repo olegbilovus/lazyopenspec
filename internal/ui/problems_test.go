@@ -152,6 +152,75 @@ func TestListRowsShowProblemCounts(t *testing.T) {
 	}
 }
 
+func TestClickingListRowProblemBadgeOpensProblems(t *testing.T) {
+	root := problemRepo(t)
+	for _, size := range [][2]int{{120, 40}, {60, 20}} {
+		// Changes row with ✗3: clicking non-badge cells only selects; clicking ✗3 opens Problems.
+		m := repoModel(t, root, size[0], size[1])
+		m = selectChange(t, m, "good")
+		badIdx := m.indexOf(panelChanges, "bad")
+		if badIdx < 0 {
+			t.Fatal("missing bad change")
+		}
+		// Ensure bad is visible in the viewport (compact 60x20 shows 1 row when scrolled down).
+		m.offsets[panelChanges] = 0
+		content := m.geometry().listContent(panelChanges)
+		rowY := content.y + badIdx - m.offsets[panelChanges]
+		_, _, _, spans := m.listRowRight(panelChanges, badIdx, content.w)
+		if len(spans) != 1 {
+			t.Fatalf("%dx%d: expected 1 problem span on bad change, got %+v", size[0], size[1], spans)
+		}
+		rendered := ansi.Strip(m.renderRow(panelChanges, badIdx, content.w, false, false))
+		if got := cutWidth(rendered, spans[0].x0, spans[0].x1, m.widthMethod); got != "✗3" {
+			t.Fatalf("%dx%d: change problem span %+v covers %q in %q", size[0], size[1], spans[0], got, rendered)
+		}
+
+		// Click on the change name: selects bad without opening Problems.
+		m = step(t, m, tea.MouseClickMsg{X: content.x + 3, Y: rowY, Button: tea.MouseLeft})
+		if m.target().change.ID != "bad" || m.onProblemsTab() || m.focus == panelMain {
+			t.Fatalf("%dx%d: name click gave change=%q focus=%v onProblems=%v", size[0], size[1], m.target().change.ID, m.focus, m.onProblemsTab())
+		}
+		// Click on PDST right of ✗3: stays on Changes without opening Problems.
+		m = step(t, m, tea.MouseClickMsg{X: content.x + spans[0].x1 + 1, Y: rowY, Button: tea.MouseLeft})
+		if m.onProblemsTab() || m.focus == panelMain {
+			t.Fatalf("%dx%d: PDST click unexpectedly opened Problems (focus=%v)", size[0], size[1], m.focus)
+		}
+		// Click directly on ✗3: focuses Main and opens Problems.
+		m = step(t, m, tea.MouseClickMsg{X: content.x + spans[0].x0, Y: rowY, Button: tea.MouseLeft})
+		if !m.onProblemsTab() || m.focus != panelMain {
+			t.Fatalf("%dx%d: clicking ✗3 did not open Problems (focus=%v onProblems=%v)", size[0], size[1], m.focus, m.onProblemsTab())
+		}
+
+		// Specs row with !1: clicking non-badge cells only selects; clicking !1 opens Problems.
+		sm := repoModel(t, root, size[0], size[1])
+		sm = step(t, sm, key("2"))
+		specIdx := sm.indexOf(panelSpecs, "s")
+		if specIdx < 0 {
+			t.Fatal("missing spec s")
+		}
+		sContent := sm.geometry().listContent(panelSpecs)
+		sRowY := sContent.y + specIdx - sm.offsets[panelSpecs]
+		_, _, _, sSpans := sm.listRowRight(panelSpecs, specIdx, sContent.w)
+		if len(sSpans) != 1 {
+			t.Fatalf("%dx%d: expected 1 problem span on spec s, got %+v", size[0], size[1], sSpans)
+		}
+		sRendered := ansi.Strip(sm.renderRow(panelSpecs, specIdx, sContent.w, false, false))
+		if got := cutWidth(sRendered, sSpans[0].x0, sSpans[0].x1, sm.widthMethod); got != "!1" {
+			t.Fatalf("%dx%d: spec problem span %+v covers %q in %q", size[0], size[1], sSpans[0], got, sRendered)
+		}
+		// Click on req column right of !1: does not open Problems.
+		sm = step(t, sm, tea.MouseClickMsg{X: sContent.x + sSpans[0].x1 + 2, Y: sRowY, Button: tea.MouseLeft})
+		if sm.onProblemsTab() || sm.focus == panelMain {
+			t.Fatalf("%dx%d: clicking req unexpectedly opened Problems (focus=%v)", size[0], size[1], sm.focus)
+		}
+		// Click directly on !1: focuses Main and opens Problems.
+		sm = step(t, sm, tea.MouseClickMsg{X: sContent.x + sSpans[0].x0, Y: sRowY, Button: tea.MouseLeft})
+		if !sm.onProblemsTab() || sm.focus != panelMain {
+			t.Fatalf("%dx%d: clicking !1 on spec row did not open Problems (focus=%v onProblems=%v)", size[0], size[1], sm.focus, sm.onProblemsTab())
+		}
+	}
+}
+
 func TestProblemChipOnMainSpec(t *testing.T) {
 	m := repoModel(t, problemRepo(t), 140, 40)
 	m = step(t, m, key("2"))
@@ -364,13 +433,37 @@ func TestHeaderCountsErrorsAndReadyToArchive(t *testing.T) {
 func TestHelpLegendMentionsProblems(t *testing.T) {
 	m := repoModel(t, problemRepo(t), 120, 60)
 	text := ansi.Strip(strings.Join(m.helpLines(), "\n"))
-	if !strings.Contains(text, "Problems") || !strings.Contains(text, "validation problems") {
-		t.Errorf("help legend missing the problems entry:\n%s", text)
-	}
-	for _, hint := range []string{"Conflicts:", "!N on rows", "N conflicts in headers", "! warning", "deletion diff", "full directory paths"} {
+	for _, hint := range []string{
+		"Problems:", "✗N/!N on rows", "✗ N/! N in headers",
+		"Conflicts: ⇄N on rows", "N conflicts in headers",
+		"! warning", "deletion diff", "full directory paths",
+	} {
 		if !strings.Contains(text, hint) {
 			t.Errorf("help missing %q:\n%s", hint, text)
 		}
+	}
+	if strings.Contains(text, "Conflicts: !N") {
+		t.Errorf("help still documents !N for conflicts:\n%s", text)
+	}
+
+	// Compact 80x16 Help fits every legend line cleanly inside the modal inner width.
+	compact := repoModel(t, problemRepo(t), 80, 16)
+	innerW := max(compact.helpModalWidth()-2, 1)
+	inLegend := false
+	for _, line := range compact.helpLines() {
+		plain := ansi.Strip(line)
+		if strings.HasPrefix(plain, "  Legend:") {
+			inLegend = true
+		}
+		if !inLegend {
+			continue
+		}
+		if w := ansi.StringWidth(line); w > innerW {
+			t.Errorf("80x16 help legend line exceeds inner width %d (%d): %q", innerW, w, plain)
+		}
+	}
+	if !inLegend {
+		t.Fatal("80x16 help missing Legend section")
 	}
 }
 

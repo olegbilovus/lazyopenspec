@@ -81,22 +81,29 @@ func (m Model) conflictLabel(n int) string {
 	return m.theme.remSt.Render(plural(n, "conflict"))
 }
 
+type badgeSpan struct {
+	x0, x1 int
+}
+
 // listRowRight returns the right-aligned segments, git mark, mark style, and
-// [x0, x1) column span (relative to the row start) of the compact "!N" conflict
-// badge for row i of panelChanges or panelSpecs. Shared between renderRow and
-// clickListConflict so the rendered badge and click target stay aligned.
-func (m Model) listRowRight(p panelID, i, w int) (segments, string, lipgloss.Style, int, int) {
+// [x0, x1) column spans (relative to the row start) of clickable diagnostic
+// badges ("⇄N" conflicts and "✗N"/"!N" validation problems) for row i of
+// panelChanges or panelSpecs. Shared between renderRow and clickListDiagnostic
+// so rendered badges and click targets stay aligned.
+func (m Model) listRowRight(p panelID, i, w int) (segments, string, lipgloss.Style, []badgeSpan) {
 	th := m.theme
 	var (
-		base   segments
-		key    string
-		mark   string
-		markSt lipgloss.Style
+		probSegs segments
+		base     segments
+		key      string
+		mark     string
+		markSt   lipgloss.Style
 	)
 	switch p {
 	case panelChanges:
 		c := m.changes()[i]
-		base = m.changeListRight(p, c, w)
+		probSegs = m.problemSegments(m.viewSnapshot().ProblemsFor(spec.SubjectChange, c.ID))
+		base = append(append(segments(nil), probSegs...), m.changeRowRight(c, w)...)
 		key = targetKey(p, c.ID)
 		mark = m.fileSession(c.Dir).dirtyDirs[c.Dir]
 		markSt = th.modSt
@@ -107,9 +114,10 @@ func (m Model) listRowRight(p panelID, i, w int) (segments, string, lipgloss.Sty
 		snapshot := m.viewSnapshot()
 		s, ok := m.specAt(i)
 		if !ok || s.ID == spec.ConfigID {
-			return nil, "", lipgloss.Style{}, 0, 0
+			return nil, "", lipgloss.Style{}, nil
 		}
-		base = m.problemSegments(snapshot.ProblemsFor(spec.SubjectSpec, s.ID))
+		probSegs = m.problemSegments(snapshot.ProblemsFor(spec.SubjectSpec, s.ID))
+		base = append(segments(nil), probSegs...)
 		if pending := len(m.pendingDeltas(s.ID)); pending > 0 {
 			base = append(base, segment{th.modSt, fmt.Sprintf("Δ%d ", pending)})
 		}
@@ -118,30 +126,51 @@ func (m Model) listRowRight(p panelID, i, w int) (segments, string, lipgloss.Sty
 		mark = m.fileMark(s.Path)
 		markSt = th.modSt
 	default:
-		return nil, "", lipgloss.Style{}, 0, 0
+		return nil, "", lipgloss.Style{}, nil
 	}
 
-	n := len(m.conflictsByItem[key])
-	if n == 0 {
-		return base, mark, markSt, 0, 0
+	var conflictBadge string
+	right := base
+	if n := len(m.conflictsByItem[key]); n > 0 {
+		conflictBadge = "⇄" + strconv.Itoa(n)
+		right = append(segments{{th.remSt, conflictBadge + " "}}, base...)
 	}
-	badge := "!" + strconv.Itoa(n)
-	right := append(segments{{th.remSt, badge + " "}}, base...)
+	var probBadge string
+	if len(probSegs) > 0 {
+		probBadge = strings.TrimSuffix(probSegs[0].s, " ")
+	}
+	if conflictBadge == "" && probBadge == "" {
+		return right, mark, markSt, nil
+	}
+
 	markW := 0
 	if mark != "" {
 		markW = lipgloss.Width(mark) + 1
 	}
 	const used = 3
-	rightStart := max(w-right.Width(), used+2+markW)
-	x0 := rightStart
-	x1 := min(x0+ansi.StringWidth(badge), w)
-	if x1 <= x0 {
-		return right, mark, markSt, 0, 0
+	col := max(w-right.Width(), used+2+markW)
+	var spans []badgeSpan
+	if conflictBadge != "" {
+		bw := cellWidth(conflictBadge, m.widthMethod)
+		if col < w {
+			if x1 := min(col+bw, w); x1 > col {
+				spans = append(spans, badgeSpan{x0: col, x1: x1})
+			}
+		}
+		col += bw + 1
 	}
-	return right, mark, markSt, x0, x1
+	if probBadge != "" {
+		bw := cellWidth(probBadge, m.widthMethod)
+		if col < w {
+			if x1 := min(col+bw, w); x1 > col {
+				spans = append(spans, badgeSpan{x0: col, x1: x1})
+			}
+		}
+	}
+	return right, mark, markSt, spans
 }
 
-func (m *Model) clickListConflict(p panelID, r rect, x int) {
+func (m *Model) clickListDiagnostic(p panelID, r rect, x int) {
 	if p != panelChanges && p != panelSpecs {
 		return
 	}
@@ -149,11 +178,14 @@ func (m *Model) clickListConflict(p panelID, r rect, x int) {
 	if i < 0 || i >= m.count(p) {
 		return
 	}
-	_, _, _, x0, x1 := m.listRowRight(p, i, r.w)
-	if x1 > x0 && x >= r.x+x0 && x < r.x+x1 {
-		t := m.target()
-		m.tabs[t.key()] = problemsTabKey
-		m.setFocus(panelMain)
+	_, _, _, spans := m.listRowRight(p, i, r.w)
+	for _, sp := range spans {
+		if sp.x1 > sp.x0 && x >= r.x+sp.x0 && x < r.x+sp.x1 {
+			t := m.target()
+			m.tabs[t.key()] = problemsTabKey
+			m.setFocus(panelMain)
+			return
+		}
 	}
 }
 

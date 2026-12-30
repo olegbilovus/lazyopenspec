@@ -166,7 +166,7 @@ func (m Model) renderCompactStatus(name, pill string, errors int, optional, righ
 			parts = append(parts, pill)
 		}
 		if m.conflictCount > 0 {
-			parts = append(parts, m.theme.remSt.Render(fmt.Sprintf("!%d", m.conflictCount)))
+			parts = append(parts, m.theme.remSt.Render(fmt.Sprintf("⇄%d", m.conflictCount)))
 		}
 		if errors > 0 {
 			parts = append(parts, m.theme.remSt.Render(fmt.Sprintf("✗%d", errors)))

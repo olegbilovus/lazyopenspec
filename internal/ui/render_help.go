@@ -97,12 +97,15 @@ func (m Model) helpLines() []string {
 		th.muted.Render("P D S T = proposal, design, spec deltas, tasks   ") +
 		th.modSt.Render("ΔN") + th.muted.Render(" pending deltas")
 	legend4 := "  " + th.muted.Render("Problems: ") +
-		th.remSt.Render("✗ N") + th.muted.Render(" validation problems (click for tab)  ") +
+		th.remSt.Render("✗N") + th.muted.Render("/") + th.modSt.Render("!N") +
+		th.muted.Render(" on rows, ") +
+		th.remSt.Render("✗ N") + th.muted.Render("/") + th.modSt.Render("! N") +
+		th.muted.Render(" in headers (click)  ") +
 		th.remSt.Render("✗") + th.muted.Render(" error  ") +
 		th.modSt.Render("!") + th.muted.Render(" warning")
 	legendConfig := "  " + th.muted.Render("Specs: project config appears first when present")
 	legend5 := "  " + th.muted.Render("Conflicts: ") +
-		th.remSt.Render("!N") + th.muted.Render(" on rows, ") +
+		th.remSt.Render("⇄N") + th.muted.Render(" on rows, ") +
 		th.remSt.Render("N conflicts") + th.muted.Render(" in headers (click for both sources)")
 	legendOutline := "  " + th.muted.Render("Outline:  ") +
 		th.remSt.Render("✗") + th.muted.Render(" error   ") +
