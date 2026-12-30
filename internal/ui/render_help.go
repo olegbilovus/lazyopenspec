@@ -63,7 +63,7 @@ func (m Model) helpLines() []string {
 		{"s", "sort changes by name / most recently edited"},
 		{"z", "zoom main pane"},
 		{"v", "cycle layout (portrait / landscape / auto)"},
-		{"t", "open color theme picker (live preview)"},
+		{"t", "open color theme picker (live preview, b OLED black)"},
 		{"x", "open session switcher with full directory paths"},
 		{"c", "clear activity log"},
 		{"r", "force reload"},

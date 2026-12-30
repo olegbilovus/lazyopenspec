@@ -8,6 +8,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -85,11 +86,27 @@ func resolveTheme(flagVal, envVal string) (string, error) {
 	return name, nil
 }
 
+func resolveOLEDBlack(flagSet, flagVal bool, envVal string) (bool, error) {
+	if flagSet {
+		return flagVal, nil
+	}
+	raw := strings.TrimSpace(envVal)
+	if raw == "" {
+		return false, nil
+	}
+	v, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("LAZYOPENSPEC_OLED must be a boolean (true/false/1/0), got %q", envVal)
+	}
+	return v, nil
+}
+
 func main() {
 	interval := flag.Duration("interval", 0, "fixed polling interval for openspec/ edits (default: adaptive, 400ms in the active session while idle)")
 	follow := flag.Bool("follow", false, "start in follow mode (jump to whatever changes)")
 	portrait := flag.String("portrait", "auto", "stack panels above the main pane: auto (84 columns or fewer), always, never")
 	themeFlag := flag.String("theme", "", "color theme: "+strings.Join(ui.ThemeNames(), ", ")+" (default: default, or $LAZYOPENSPEC_THEME)")
+	oledFlag := flag.Bool("oled-black", false, "paint pure #000000 OLED black background across all themes (default: false, or $LAZYOPENSPEC_OLED)")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "usage: lazyopenspec [flags] [path...]\n\n")
@@ -98,9 +115,15 @@ func main() {
 	}
 	// Accept flags before, between, or after paths: `lazyopenspec ~/repo-a --follow ~/repo-b`.
 	positional, _ := parseArgs(os.Args[1:], flag.CommandLine) // ExitOnError handles failures
+	oledFlagSet := false
 	flag.Visit(func(f *flag.Flag) {
-		if f.Name == "interval" && *interval <= 0 {
-			*interval = ui.DefaultPollInterval
+		switch f.Name {
+		case "interval":
+			if *interval <= 0 {
+				*interval = ui.DefaultPollInterval
+			}
+		case "oled-black":
+			oledFlagSet = true
 		}
 	})
 	if *showVersion {
@@ -120,6 +143,12 @@ func main() {
 		os.Exit(2)
 	}
 
+	oledBlack, err := resolveOLEDBlack(oledFlagSet, *oledFlag, os.Getenv("LAZYOPENSPEC_OLED"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "lazyopenspec:", err)
+		os.Exit(2)
+	}
+
 	targets, err := resolveSessions(positional)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "lazyopenspec:", err)
@@ -127,13 +156,14 @@ func main() {
 	}
 
 	p := tea.NewProgram(ui.NewProgramModel(ui.Options{
-		Root:     targets[0].Root,
-		Display:  targets[0].Display,
-		Sessions: targets,
-		Interval: *interval,
-		Follow:   *follow,
-		Portrait: portraitMode,
-		Theme:    themeName,
+		Root:      targets[0].Root,
+		Display:   targets[0].Display,
+		Sessions:  targets,
+		Interval:  *interval,
+		Follow:    *follow,
+		Portrait:  portraitMode,
+		Theme:     themeName,
+		OLEDBlack: oledBlack,
 	}))
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "lazyopenspec:", err)

@@ -37,13 +37,14 @@ const (
 
 // Options configure the UI.
 type Options struct {
-	Root     string          // repository root, symlinks resolved (used when Sessions is empty)
-	Display  string          // root as the user typed it, for the header
-	Sessions []SessionTarget // initial directory sessions; falls back to Root/Display
-	Interval time.Duration   // positive for a fixed cadence, zero for adaptive polling
-	Follow   bool
-	Portrait PortraitMode // stack panels above the main pane: auto, always, never
-	Theme    string       // color theme name (default: "default")
+	Root      string          // repository root, symlinks resolved (used when Sessions is empty)
+	Display   string          // root as the user typed it, for the header
+	Sessions  []SessionTarget // initial directory sessions; falls back to Root/Display
+	Interval  time.Duration   // positive for a fixed cadence, zero for adaptive polling
+	Follow    bool
+	Portrait  PortraitMode // stack panels above the main pane: auto, always, never
+	Theme     string       // color theme name (default: "default")
+	OLEDBlack bool         // paint pure #000000 OLED black background across all themes
 }
 
 type (
@@ -92,6 +93,7 @@ type Model struct {
 	theme           theme
 	themeName       string
 	isDark          bool
+	oledBlack       bool
 	widthMethod     ansi.Method
 
 	width, height int
@@ -102,6 +104,7 @@ type Model struct {
 	themeCursor   int
 	themeOffset   int
 	prevTheme     string
+	prevOLEDBlack bool
 	portraitMode  PortraitMode
 
 	sessions        []*sessionState
@@ -160,9 +163,10 @@ func New(opts Options) Model {
 		adaptivePoll:    adaptive,
 		probeSlot:       make(chan struct{}, 1),
 		backgroundSlots: make(chan struct{}, backgroundScanWorkers),
-		theme:           newThemeByName(themeName, true),
+		theme:           newThemeWithOLED(themeName, true, opts.OLEDBlack),
 		themeName:       themeName,
 		isDark:          true,
+		oledBlack:       opts.OLEDBlack,
 		portraitMode:    opts.Portrait,
 		sessions:        sessions,
 		active:          0,
@@ -270,9 +274,12 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 
 	case tea.BackgroundColorMsg:
 		m.isDark = msg.IsDark()
-		m.theme = newThemeByName(m.themeName, m.isDark)
-		for _, s := range m.sessions {
-			s.mainKey = "" // re-render markdown with the new polarity
+		effDark := m.effectiveDark()
+		if m.theme.isDark != effDark || m.theme.oledBlack != m.oledBlack {
+			m.theme = newThemeWithOLED(m.themeName, effDark, m.oledBlack)
+			for _, s := range m.sessions {
+				s.mainKey = "" // re-render markdown with the new polarity
+			}
 		}
 
 	case tea.ModeReportMsg:

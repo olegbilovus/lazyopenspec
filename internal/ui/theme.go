@@ -232,9 +232,9 @@ var builtinThemes = []themeSpec{
 		},
 	},
 	{
-		name:  "cyber-oled",
-		label: "Cyber OLED",
-		desc:  "OLED noir, electric cyan & neon magenta",
+		name:  "cyber",
+		label: "Cyber",
+		desc:  "Electric cyan, neon magenta & ultraviolet",
 		palette: func(isDark bool) themePalette {
 			ld := lipgloss.LightDark(isDark)
 			return themePalette{

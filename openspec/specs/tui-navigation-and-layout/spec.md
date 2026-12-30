@@ -98,7 +98,7 @@ At constrained widths, the header SHALL shorten the repository path to a reposit
 - **THEN** the shortcuts for document selection and opening Problems are readable
 
 ### Requirement: Built-in color themes and live-preview Theme Picker
-The viewer SHALL provide eight built-in themes (`default`, `matte-industrial`, `catppuccin-mocha`, `tokyo-night`, `gruvbox`, `nord`, `dracula`, `cyber-oled`) inheriting the terminal background with clear contrast between `<15s` and `<2m` freshness dots. Pressing `t` SHALL open a centered Theme Picker with swatches and `*` marker, live-previewing on `j`/`k`/arrows/wheel, confirming via `enter`/`1`–`8`/click, reverting on `esc`/`t`/outside click, and fitting whole footer hints at narrow widths.
+The viewer SHALL provide eight built-in themes (`default`, `matte-industrial`, `catppuccin-mocha`, `tokyo-night`, `gruvbox`, `nord`, `dracula`, `cyber`) inheriting the terminal background with clear contrast between `<15s` and `<2m` freshness dots. Pressing `t` SHALL open a centered Theme Picker with swatches and `*` marker, live-previewing on `j`/`k`/arrows/wheel, confirming via `enter`/`1`–`8`/click, reverting on `esc`/`t`/outside click, and fitting whole footer hints at narrow widths.
 
 #### Scenario: Live preview and confirmation in the Theme Picker
 - **WHEN** the user presses `t`, moves to `matte-industrial` with `j`, and presses `enter` (or clicks it)
@@ -111,10 +111,10 @@ The viewer SHALL provide eight built-in themes (`default`, `matte-industrial`, `
 
 #### Scenario: Quick-jumping to a theme by number
 - **WHEN** the Theme Picker is open and the user presses `2` (or `8`)
-- **THEN** the viewer applies the corresponding theme (`matte-industrial` or `cyber-oled`) and closes the overlay
+- **THEN** the viewer applies the corresponding theme (`matte-industrial` or `cyber`) and closes the overlay
 
 #### Scenario: Distinguishable freshness dot contrast in dark themes
-- **WHEN** the viewer renders in dark mode using any built-in theme (including `default`, `gruvbox`, `dracula`, and `cyber-oled`)
+- **WHEN** the viewer renders in dark mode using any built-in theme (including `default`, `gruvbox`, `dracula`, and `cyber`)
 - **THEN** the `<15s` freshness dot color is noticeably brighter than the `<2m` dot color so recently edited items stand out clearly in lists and the Help legend
 
 #### Scenario: Whole footer hints in narrow Theme Picker
@@ -133,3 +133,24 @@ All eight built-in themes in both dark and light modes SHALL maintain readable f
 - **WHEN** a user views a change or spec in the main pane or inspects a diff
 - **THEN** panel titles, active headers, and active tabs render with bold emphasis (with underline on active tabs)
 - **AND** proposal summaries, spec purposes, empty-state/clean-diff placeholders, and `@@` diff hunk headers render in italic
+
+### Requirement: Opt-in pure-black OLED background mode
+When OLED pure-black background mode is enabled via `--oled-black`, `LAZYOPENSPEC_OLED`, or pressing `b` inside the Theme Picker, the viewer SHALL paint a pure black (`#000000`) canvas behind every cell that otherwise uses the default terminal background across all eight themes while preserving explicit surface backgrounds (selection, diffs, banners, inline code). OLED mode SHALL force dark-palette polarity and restore terminal polarity when disabled.
+
+#### Scenario: Toggling OLED black inside the Theme Picker live-previews and confirms
+- **WHEN** the user opens the Theme Picker (`t`), presses `b` to toggle OLED pure-black mode on, optionally moves to another theme (`j`/`k`), and presses `enter` (or `1`–`8` or clicks a row)
+- **THEN** the rendered frame immediately previews with a pure `#000000` background across header, panels, main pane, and footer while keeping explicit selection, diff, and code-chip backgrounds intact
+- **AND** confirming keeps both the chosen theme and OLED pure-black mode active
+
+#### Scenario: Canceling the Theme Picker reverts OLED black preview
+- **WHEN** OLED pure-black mode was off, the user opens the Theme Picker (`t`), presses `b` to preview it, and cancels with `esc`, `t`, or an outside click
+- **THEN** the Theme Picker closes and OLED pure-black mode reverts to off (inheriting the terminal background)
+
+#### Scenario: Enabling OLED black on a light terminal forces dark-palette colors
+- **WHEN** the terminal reports a light background and the user enables OLED pure-black mode
+- **THEN** the viewer renders using the active theme's dark palette on the `#000000` backdrop so text remains high-contrast
+- **AND** disabling OLED pure-black mode restores the active theme's light palette
+
+#### Scenario: Theme Picker displays OLED status and fits narrow terminals
+- **WHEN** the user opens the Theme Picker in either a wide terminal or a 60×16 terminal
+- **THEN** the Theme Picker advertises the `b` OLED pure-black toggle and indicates when OLED black is active without overflowing or truncating footer hints mid-token
