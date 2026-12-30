@@ -12,10 +12,10 @@ import (
 
 // headerHit is a clickable display-column range relative to the inner pane.
 type headerHit struct {
-	x0, x1          int
-	tabKey          string // direct tab key to select
-	cycleSpec       bool   // true for '✓ specs' chip: open first or cycle next delta tab
-	toggleDiffTotal bool   // true for right-aligned '[diff: ...]' badge in Activity diff mode
+	x0, x1        int
+	tabKey        string // direct tab key to select
+	cycleSpec     bool   // true for '✓ specs' chip: open first or cycle next delta tab
+	cycleDiffBase bool   // true for right-aligned '[diff: ...]' badge in diff mode
 }
 
 func (m Model) compactDetailMetadata(t target, w int) (string, []headerHit) {
@@ -248,7 +248,28 @@ func (m Model) tabBarLayout(t target, w int) (string, []headerHit) {
 			right = th.renSt.Render(label) + " "
 		}
 	} else if m.diffMode {
-		right = th.modSt.Render("[diff vs HEAD]") + " "
+		if bases := m.availableDiffBases(t, cur); len(bases) > 0 {
+			eff := m.effectiveDiffBase(t, cur)
+			switch eff {
+			case diffBaseSpec:
+				capID, _ := m.deltaTargetCapability(t, cur)
+				right = th.modSt.Render("[diff: vs specs/"+capID+"/spec.md]") + " "
+				if w > 0 && lipgloss.Width(right) > w/2 {
+					right = th.modSt.Render("[diff: vs main spec]") + " "
+				}
+			case diffBaseBranch:
+				label := "base"
+				if owner := m.fileSession(cur.path); owner != nil {
+					if prev, ok := owner.branchBaselines[cur.path]; ok && prev.base.Label != "" {
+						label = prev.base.Label
+					}
+				}
+				right = th.modSt.Render("[diff: vs "+label+"]") + " "
+			default:
+				right = th.modSt.Render("[diff vs HEAD]") + " "
+			}
+			clickableDiffBadge = len(bases) > 1
+		}
 	}
 	rightW := lipgloss.Width(right)
 	maxW := max(w-rightW-1, 0)
@@ -283,7 +304,7 @@ func (m Model) tabBarLayout(t target, w int) (string, []headerHit) {
 		x0 := max(w-rightW, 0)
 		x1 := max(w-1, x0)
 		if x1 > x0 {
-			hits = append(hits, headerHit{x0: x0, x1: x1, toggleDiffTotal: true})
+			hits = append(hits, headerHit{x0: x0, x1: x1, cycleDiffBase: true})
 		}
 	}
 	return spread(left, right, w), hits
@@ -385,8 +406,12 @@ func (m *Model) clickMainHeader(layout detailLayout, y, relX int) bool {
 		if relX < h.x0 || relX >= h.x1 {
 			continue
 		}
-		if h.toggleDiffTotal {
-			m.diffTotal = !m.diffTotal
+		if h.cycleDiffBase {
+			if _, _, ok := m.currentActivityVersion(); ok {
+				m.diffTotal = !m.diffTotal
+			} else {
+				m.cycleDiffBase()
+			}
 			return true
 		}
 		m.fromActivity = false

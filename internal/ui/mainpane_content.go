@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -103,6 +104,98 @@ func (m *Model) diffContent(tb tab, dirty string, width int) (string, []rowMeta,
 		content, rows := m.colorDiff(prev.text, m.relPath(tb.path), "HEAD", width)
 		return content, rows, true, cmd
 	}
+}
+
+// semanticDiffContent projects an active delta spec tab onto its target main
+// spec in memory and renders the GitLab MR-style diff without requiring Git.
+func (m Model) semanticDiffContent(t target, tb tab, width int) (string, []rowMeta, bool) {
+	capID, ok := m.deltaTargetCapability(t, tb)
+	if !ok {
+		return m.theme.muted.Render("\n  Semantic diff is only available on active delta spec tabs."), nil, false
+	}
+	mainSpec, found := m.targetMainSpec(t, tb)
+	if !found {
+		return m.theme.muted.Render(fmt.Sprintf("\n  No existing main spec specs/%s/spec.md to diff against.", capID)), nil, false
+	}
+	projected, applied := spec.ApplyDelta(mainSpec.Content, tb.content)
+	if !applied {
+		return m.theme.muted.Render(fmt.Sprintf("\n  No recognizable delta operations to project onto specs/%s/spec.md.", capID)), nil, false
+	}
+	specPath := "specs/" + capID + "/spec.md"
+	u := diffx.Unified(specPath, specPath, mainSpec.Content, projected, 3)
+	if u == "" {
+		return m.theme.muted.Render(fmt.Sprintf("\n  No differences (vs %s).", specPath)), nil, false
+	}
+	content, rows := renderGitLabDiffWithMethod(diffx.Parse(u), specPath, "vs "+specPath, width, m.theme, m.widthMethod)
+	return content, rows, true
+}
+
+// branchDiffContent diffs the current working-tree file against the file at
+// the repository's auto-detected branch merge-base commit in memory.
+func (m *Model) branchDiffContent(tb tab, width int) (string, []rowMeta, bool, tea.Cmd) {
+	owner := m.fileSession(tb.path)
+	if owner == nil || !owner.git.IsRepo {
+		return m.theme.muted.Render("\n  Not a git repository; branch diff unavailable."), nil, false, nil
+	}
+	if owner.branchBaselines == nil {
+		owner.branchBaselines = map[string]branchBaselineMsg{}
+	}
+	if owner.branchBaselineReq == nil {
+		owner.branchBaselineReq = map[string]bool{}
+	}
+	key, siblingHeads := m.branchBaselineKey(owner, tb.path)
+	prev, havePrev := owner.branchBaselines[tb.path]
+	var cmd tea.Cmd
+	if (!havePrev || prev.key != key) && !owner.branchBaselineReq[key] {
+		owner.branchBaselineReq[key] = true
+		sid := owner.id
+		gen := owner.branchBaselineGen
+		root, path := owner.root, tb.path
+		siblings := slices.Clone(siblingHeads)
+		cmd = func() tea.Msg {
+			base, err := gitx.DetectBaseBranch(root, siblings)
+			if err != nil {
+				return branchBaselineMsg{sessionID: sid, gen: gen, path: path, key: key, err: err}
+			}
+			if base.NoCommits || base.OnBase || base.Commit == "" {
+				return branchBaselineMsg{sessionID: sid, gen: gen, path: path, key: key, base: base}
+			}
+			content, existed, err := gitx.ReadFileAtCommit(root, base.Commit, path)
+			return branchBaselineMsg{
+				sessionID: sid,
+				gen:       gen,
+				path:      path,
+				key:       key,
+				base:      base,
+				content:   content,
+				existed:   existed,
+				err:       err,
+			}
+		}
+	}
+	switch {
+	case !havePrev:
+		return m.theme.muted.Render("\n  Loading branch diff…"), nil, false, cmd
+	case prev.err != nil:
+		return m.theme.remSt.Render("\n  Branch diff failed: " + prev.err.Error()), nil, false, cmd
+	case prev.base.NoCommits:
+		return m.theme.muted.Render("\n  No commits yet; branch diff unavailable."), nil, false, cmd
+	case prev.base.OnBase:
+		return m.theme.muted.Render(fmt.Sprintf("\n  Already on base branch (%s).", prev.base.Label)), nil, false, cmd
+	case prev.base.Commit == "":
+		return m.theme.muted.Render("\n  No base branch detected (checked origin/HEAD, main, master)."), nil, false, cmd
+	}
+	relPath := m.relPath(tb.path)
+	oldLabel, oldText := "/dev/null", ""
+	if prev.existed {
+		oldLabel, oldText = relPath, prev.content
+	}
+	u := diffx.Unified(oldLabel, relPath, oldText, tb.content, 3)
+	if u == "" {
+		return m.theme.muted.Render(fmt.Sprintf("\n  No changes to %s compared to %s.", relPath, prev.base.Label)), nil, false, cmd
+	}
+	content, rows := renderGitLabDiffWithMethod(diffx.Parse(u), relPath, "vs "+prev.base.Label, width, m.theme, m.widthMethod)
+	return content, rows, true, cmd
 }
 
 // colorDiff renders a raw unified diff. When it parses into hunks it uses the

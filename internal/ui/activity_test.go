@@ -416,7 +416,7 @@ func TestActivityTotalDiffAndBadgeClick(t *testing.T) {
 	g := m.geometry()
 	w, _ := m.mainInner()
 	_, hits := m.tabBarLayout(m.target(), w)
-	badgeIdx := slices.IndexFunc(hits, func(h headerHit) bool { return h.toggleDiffTotal })
+	badgeIdx := slices.IndexFunc(hits, func(h headerHit) bool { return h.cycleDiffBase })
 	if badgeIdx < 0 {
 		t.Fatalf("missing clickable diff badge hit in %+v", hits)
 	}

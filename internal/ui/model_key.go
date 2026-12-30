@@ -187,6 +187,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			} else {
 				m.diffTotal = !m.diffTotal
 			}
+		} else if m.focus != panelActivity && !m.fromActivity {
+			m.cycleDiffBase()
 		}
 	case "f", "F":
 		m.follow = !m.follow
@@ -230,6 +232,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "r":
 		var cmds []tea.Cmd
 		for _, s := range m.repositoryMembers() {
+			s.branchBaselineGen++
+			clear(s.branchBaselines)
+			clear(s.branchBaselineReq)
 			cmds = append(cmds, m.loadCmd(s, true))
 			cmds = append(cmds, m.refreshGitFor(s))
 		}

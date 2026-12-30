@@ -67,6 +67,16 @@ type (
 		text      string
 		err       error
 	}
+	branchBaselineMsg struct {
+		sessionID int
+		gen       int
+		path      string
+		key       string
+		base      gitx.BaseRef
+		content   string
+		existed   bool
+		err       error
+	}
 	editorDoneMsg struct{ err error }
 	copyExpireMsg struct{ seq int }
 )
@@ -390,6 +400,22 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 		if s := m.sessionByID(msg.sessionID); s != nil {
 			s.diffs[msg.path] = msg
 			delete(s.diffReq, msg.key)
+			s.mainKey = ""
+			if s.group != "" && s.group == m.group {
+				m.mainKey = ""
+			}
+		}
+
+	case branchBaselineMsg:
+		if s := m.sessionByID(msg.sessionID); s != nil {
+			if msg.gen != s.branchBaselineGen {
+				break
+			}
+			if s.branchBaselines == nil {
+				s.branchBaselines = map[string]branchBaselineMsg{}
+			}
+			s.branchBaselines[msg.path] = msg
+			delete(s.branchBaselineReq, msg.key)
 			s.mainKey = ""
 			if s.group != "" && s.group == m.group {
 				m.mainKey = ""

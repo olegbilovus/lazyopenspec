@@ -1,0 +1,20 @@
+# Tasks
+
+## 1. Lock-free Git branch baseline detection and blob reading
+
+- [x] 1.1 Add `BaseRef`, `DetectBaseBranch(root string, siblingHeads []string) (BaseRef, error)`, and `ReadFileAtCommit(root, commit, absPath string) (string, bool, error)` in `internal/gitx/baseline.go` using `GIT_OPTIONAL_LOCKS=0`, local-only ref resolution (`origin/HEAD` → `main`/`origin/main` → `master`/`origin/master` → shared linked-worktree ancestor), and Git-toplevel-relative slash paths; verify with unit tests in `internal/gitx/baseline_test.go` covering feature branches, `origin/HEAD`, already-on-base, unborn `HEAD`, linked-worktree shared ancestors, monorepo subdirectories, and missing/existing blobs via `go test -race ./internal/gitx/...`
+
+## 2. Diff base model, semantic delta diff, and branch-baseline diff in UI
+
+- [x] 2.1 Add `diffBase` (`diffBaseHEAD`, `diffBaseSpec`, `diffBaseBranch`), `branchBaselineMsg`, and on-demand `branchBaselines`/`branchBaselineReq` caches on `sessionState` in `internal/ui/session.go` and `internal/ui/model.go` (invalidated on `r` reload and `HEAD`/sibling-worktree changes), plus `deltaTargetCapability`, `availableDiffBases`, `effectiveDiffBase`, and `cycleDiffBase` helpers; verify with unit tests in `internal/ui/diffbase_test.go` covering eligibility across Changes, Specs pending `Δ` tabs, Archive, virtual tabs, non-Git repos, and graceful fallback when switching tabs
+- [x] 2.2 Implement semantic delta projection (`diffBaseSpec` via `spec.ApplyDelta` against the owner session's main spec) and branch merge-base diffing (`diffBaseBranch` via async `DetectBaseBranch` + `ReadFileAtCommit` + in-memory `diffx.Unified`) in `internal/ui/mainpane_content.go` and wire `viewKey`/`contentKey` in `internal/ui/mainpane.go` so each diff base preserves independent scroll offsets and refreshes live on delta, main-spec, or working-tree edits; verify with unit tests in `internal/ui/diffbase_test.go` covering semantic diffs (Changes + Specs pending `Δ`, non-Git repo, empty/unrecognized delta, live edits), branch diffs (committed, new/untracked, committed+uncommitted, clean, on-base, unborn `HEAD`), and per-base scroll memory via `go test -race ./internal/ui/...`
+
+## 3. Keyboard, clickable tab-bar badge, footer hints, Help, and docs
+
+- [x] 3.1 Wire `D` outside Activity in `internal/ui/model_key.go` (enabling diff mode on the first alternate base when off, cycling eligible bases when on, no-op on virtual/single-base tabs), generalize `headerHit.cycleDiffBase` and narrow-width `[diff: vs main spec]` shortening in `internal/ui/mainpane_header.go`, and add unit tests in `internal/ui/diffbase_test.go` verifying `d` keeps `vs HEAD` default, `D` cycles bases, clicking `[diff: ...]` cycles bases, and narrow tab bars shorten long semantic badges
+- [x] 3.2 Update footer hints in `internal/ui/render_status.go`, Help text in `internal/ui/render_help.go`, and user documentation in `README.md` and `docs/fork-changes.md` to document `D` and clickable `[diff: ...]` diff-base cycling outside Activity; verify with unit tests in `internal/ui/diffbase_test.go` and `internal/ui/responsive_test.go` via `go test -race ./internal/ui/...`
+
+## 4. End-to-end integration and quality verification
+
+- [x] 4.1 Verify interactively in a `ttyd` + Playwright MCP session at `1280 × 720` against a temporary Git fixture repository with a feature branch and a committed change modifying an existing main spec: confirm `d` on the delta tab opens `[diff vs HEAD]`, pressing `D` switches to semantic `[diff: vs specs/<cap>/spec.md]` showing only the modified requirement without deleting untouched requirements, pressing `D` (or clicking the tab-bar `[diff: ...]` badge) switches to `[diff: vs main]` showing committed branch changes, and switching to `Specs` → pending `Δ` tab also supports semantic diff; then stop `ttyd` and remove temporary test artifacts
+- [x] 4.2 Run `gofmt` check on modified Go files, `go vet ./...`, and `go test -race ./...` and verify all tests pass with zero failures

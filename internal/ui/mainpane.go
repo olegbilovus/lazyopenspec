@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -117,6 +118,147 @@ func (m Model) currentTab(t target) (tab, bool) {
 	return tabs[0], true
 }
 
+func (m Model) deltaTargetCapability(t target, tb tab) (string, bool) {
+	if !t.ok || tb.key == "" || tb.problems || tb.history || tb.deletion {
+		return "", false
+	}
+	switch t.panel {
+	case panelChanges:
+		if t.change.Archived {
+			return "", false
+		}
+		return deltaCapability(tb.key)
+	case panelSpecs:
+		if t.spec.ID != spec.ConfigID && strings.HasPrefix(tb.key, "Δ ") {
+			return m.nativeID(t.spec.ID), true
+		}
+	}
+	return "", false
+}
+
+func (m Model) targetMainSpec(t target, tb tab) (spec.Spec, bool) {
+	capID, ok := m.deltaTargetCapability(t, tb)
+	if !ok {
+		return spec.Spec{}, false
+	}
+	owner := m.fileSession(tb.path)
+	if owner != nil && owner.snap != nil {
+		return owner.snap.FindSpec(capID)
+	}
+	if snap := m.viewSnapshot(); snap != nil {
+		if sp, found := snap.FindSpec(capID); found {
+			return sp, true
+		}
+		for _, sp := range snap.Specs {
+			if m.nativeID(sp.ID) == capID {
+				return sp, true
+			}
+		}
+	}
+	return spec.Spec{}, false
+}
+
+func (m Model) availableDiffBases(t target, tb tab) []diffBase {
+	if !t.ok || tb.key == "" || tb.problems || tb.history || tb.deletion {
+		return nil
+	}
+	bases := make([]diffBase, 0, 3)
+	bases = append(bases, diffBaseHEAD)
+	if _, ok := m.targetMainSpec(t, tb); ok {
+		bases = append(bases, diffBaseSpec)
+	}
+	if owner := m.fileSession(tb.path); owner != nil && owner.git.IsRepo {
+		bases = append(bases, diffBaseBranch)
+	}
+	return bases
+}
+
+func (m Model) effectiveDiffBase(t target, tb tab) diffBase {
+	bases := m.availableDiffBases(t, tb)
+	if slices.Contains(bases, m.diffBase) {
+		return m.diffBase
+	}
+	return diffBaseHEAD
+}
+
+func (m *Model) cycleDiffBase() bool {
+	t := m.target()
+	tb, ok := m.currentTab(t)
+	if !ok {
+		return false
+	}
+	bases := m.availableDiffBases(t, tb)
+	if len(bases) <= 1 {
+		return false
+	}
+	if !m.diffMode {
+		m.diffMode = true
+		m.diffBase = bases[1]
+		return true
+	}
+	eff := m.effectiveDiffBase(t, tb)
+	idx := slices.Index(bases, eff)
+	if idx < 0 {
+		m.diffBase = bases[0]
+		return true
+	}
+	m.diffBase = bases[(idx+1)%len(bases)]
+	return true
+}
+
+func (m Model) branchBaselineKey(owner *sessionState, path string) (string, []string) {
+	ownerHead := owner.git.Head
+	if ownerHead == "" {
+		ownerHead = owner.worktree.Head
+	}
+	var siblingHeads []string
+	for _, s := range m.repositoryMembers() {
+		if s == owner {
+			continue
+		}
+		h := s.git.Head
+		if h == "" {
+			h = s.worktree.Head
+		}
+		if h != "" && h != ownerHead {
+			siblingHeads = append(siblingHeads, h)
+		}
+	}
+	slices.Sort(siblingHeads)
+	siblingHeads = slices.Compact(siblingHeads)
+	return fmt.Sprintf("%s|%s|%s", path, ownerHead, strings.Join(siblingHeads, ",")), siblingHeads
+}
+
+func (m Model) diffContentStamp(t target, tb tab, owner *sessionState, effBase diffBase) string {
+	switch effBase {
+	case diffBaseSpec:
+		if capID, ok := m.deltaTargetCapability(t, tb); ok {
+			if sp, found := m.targetMainSpec(t, tb); found {
+				return fmt.Sprintf("spec:%s:%d:%d", capID, sp.ModTime.UnixNano(), len(sp.Content))
+			}
+		}
+		return "spec:missing"
+	case diffBaseBranch:
+		if owner == nil || !owner.git.IsRepo {
+			return "branch:norepo"
+		}
+		key, _ := m.branchBaselineKey(owner, tb.path)
+		prev, havePrev := owner.branchBaselines[tb.path]
+		if !havePrev {
+			return fmt.Sprintf("branch:%d:%s:none", owner.branchBaselineGen, key)
+		}
+		errMsg := ""
+		if prev.err != nil {
+			errMsg = prev.err.Error()
+		}
+		return fmt.Sprintf("branch:%d:%s|%s|%s|%s|%t|%t|%t|%s|%d",
+			owner.branchBaselineGen, key, prev.key, prev.base.Label, prev.base.Commit, prev.base.OnBase, prev.base.NoCommits, prev.existed, errMsg, len(prev.content))
+	default:
+		isRepo := owner != nil && owner.git.IsRepo
+		return fmt.Sprintf("head:%t", isRepo)
+	}
+}
+
 func (m *Model) cycleTab(delta int) {
 	t := m.target()
 	tabs := m.tabsFor(t)
@@ -158,9 +300,19 @@ func (m *Model) syncMain() tea.Cmd {
 
 	t := m.target()
 	tb, hasTab := m.currentTab(t)
-	dirty := m.fileSession(tb.path).git.Dirty[tb.path]
+	owner := m.fileSession(tb.path)
+	dirty := owner.git.Dirty[tb.path]
+	effBase := diffBaseHEAD
+	if m.diffMode {
+		effBase = m.effectiveDiffBase(t, tb)
+	}
 
 	viewKey := fmt.Sprintf("%s|%s|%t", t.key(), tb.key, m.diffMode)
+	diffStamp := ""
+	if m.diffMode {
+		viewKey = fmt.Sprintf("%s|%s|true|%d", t.key(), tb.key, effBase)
+		diffStamp = m.diffContentStamp(t, tb, owner, effBase)
+	}
 	state := "loading"
 	snapshot := m.viewSnapshot()
 	if snapshot != nil {
@@ -171,7 +323,7 @@ func (m *Model) syncMain() tea.Cmd {
 	if hasOutline && !m.diffMode {
 		diagDigest = outlineDiagnosticDigest(outlineOpts)
 	}
-	contentKey := fmt.Sprintf("%s|%d|%s|%dx%d|%s|%t|%s|%d|%d|%d|%t|%s", viewKey, tb.mod.UnixNano(), dirty, w, vpH, m.theme.name, m.theme.isDark, state, m.problemCursor, m.historyCursor, m.widthMethod, detail.compact, diagDigest)
+	contentKey := fmt.Sprintf("%s|%d|%s|%s|%dx%d|%s|%t|%s|%d|%d|%d|%t|%s", viewKey, tb.mod.UnixNano(), dirty, diffStamp, w, vpH, m.theme.name, m.theme.isDark, state, m.problemCursor, m.historyCursor, m.widthMethod, detail.compact, diagDigest)
 	if contentKey == m.mainKey && tb.content == m.rawContent && m.vp.Width() == w && m.vp.Height() == vpH {
 		return nil
 	}
@@ -200,7 +352,14 @@ func (m *Model) syncMain() tea.Cmd {
 		content, rows = m.colorDiff(u, path, "shared ancestor", w)
 		selectable = true
 	case m.diffMode:
-		content, rows, selectable, cmd = m.diffContent(tb, dirty, w)
+		switch effBase {
+		case diffBaseSpec:
+			content, rows, selectable = m.semanticDiffContent(t, tb, w)
+		case diffBaseBranch:
+			content, rows, selectable, cmd = m.branchDiffContent(tb, w)
+		default:
+			content, rows, selectable, cmd = m.diffContent(tb, dirty, w)
+		}
 	case t.panel == panelSpecs && t.spec.ID == spec.ConfigID:
 		content, rows = renderYAML(tb.content, w, m.theme)
 		selectable = true

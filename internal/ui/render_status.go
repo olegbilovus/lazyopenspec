@@ -247,6 +247,10 @@ func (m Model) renderFooter() string {
 			} else {
 				hints = append(hints, hint("D", "total"))
 			}
+		} else if !m.fromActivity {
+			if label, ok := m.nextDiffBaseHint(); ok {
+				hints = append(hints, hint("D", label))
+			}
 		}
 		if m.canEdit && !m.onHistoryTab() {
 			hints = append(hints, hint("e", "edit"))
@@ -268,6 +272,11 @@ func (m Model) renderFooter() string {
 		hints = append(hints, hint("c", "clear"))
 	default:
 		hints = []string{hint("j/k", "move"), hint("enter", "read"), hint("[ ]", "tab"), hint("d", "diff")}
+		if m.diffMode {
+			if label, ok := m.nextDiffBaseHint(); ok {
+				hints = append(hints, hint("D", label))
+			}
+		}
 		if m.tocKey != "" {
 			hints = append(hints, hint("o", "contents"), hint("O", "toggle"))
 		}
@@ -335,6 +344,41 @@ func (m Model) renderFooter() string {
 		return spread(left, feedback, m.width)
 	}
 	return left
+}
+
+func (m Model) nextDiffBaseHint() (string, bool) {
+	if _, _, ok := m.currentActivityVersion(); ok {
+		return "", false
+	}
+	t := m.target()
+	tb, ok := m.currentTab(t)
+	if !ok {
+		return "", false
+	}
+	bases := m.availableDiffBases(t, tb)
+	if len(bases) <= 1 {
+		return "", false
+	}
+	var next diffBase
+	if !m.diffMode {
+		next = bases[1]
+	} else {
+		eff := m.effectiveDiffBase(t, tb)
+		idx := slices.Index(bases, eff)
+		if idx < 0 {
+			next = bases[0]
+		} else {
+			next = bases[(idx+1)%len(bases)]
+		}
+	}
+	switch next {
+	case diffBaseSpec:
+		return "main spec", true
+	case diffBaseBranch:
+		return "base", true
+	default:
+		return "HEAD", true
+	}
 }
 
 func joinFooterHints(hints []string, help string, width int) string {
