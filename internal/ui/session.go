@@ -18,6 +18,14 @@ import (
 	"github.com/olegbilovus/lazyopenspec/internal/spec"
 )
 
+type diffBase int
+
+const (
+	diffBaseHEAD diffBase = iota
+	diffBaseSpec
+	diffBaseBranch
+)
+
 // SessionTarget describes one repository directory to track in a session.
 type SessionTarget struct {
 	Root    string // repository root, symlinks resolved
@@ -53,6 +61,7 @@ type sessionState struct {
 	follow         bool
 	diffMode       bool
 	diffTotal      bool
+	diffBase       diffBase
 
 	snap               *spec.Snapshot
 	scanning           bool
@@ -79,21 +88,24 @@ type sessionState struct {
 	lastActivityAt     time.Time
 	lastActivityDetail string
 
-	vp            viewport.Model
-	tabs          map[string]string // target key -> selected tab key
-	scroll        map[string]int    // content key -> remembered y offset
-	mainKey       string            // identity of the content currently in vp
-	viewKey       string            // target/tab/mode shown in vp, for scroll memory
-	rawContent    string            // raw tab content last rendered into vp
-	docLines      []string          // unhighlighted rendered lines currently in vp
-	docRows       []rowMeta         // per-line selection metadata for docLines; nil unless vp shows a rendered diff
-	docLinks      []linkSpan
-	docSource     string
-	docSelectable bool      // whether vp currently shows selectable doc content
-	sel           selection // active mouse drag selection in vp
-	keySel        keyboardSelection
-	diffs         map[string]diffMsg
-	diffReq       map[string]bool
+	vp                viewport.Model
+	tabs              map[string]string // target key -> selected tab key
+	scroll            map[string]int    // content key -> remembered y offset
+	mainKey           string            // identity of the content currently in vp
+	viewKey           string            // target/tab/mode shown in vp, for scroll memory
+	rawContent        string            // raw tab content last rendered into vp
+	docLines          []string          // unhighlighted rendered lines currently in vp
+	docRows           []rowMeta         // per-line selection metadata for docLines; nil unless vp shows a rendered diff
+	docLinks          []linkSpan
+	docSource         string
+	docSelectable     bool      // whether vp currently shows selectable doc content
+	sel               selection // active mouse drag selection in vp
+	keySel            keyboardSelection
+	diffs             map[string]diffMsg
+	diffReq           map[string]bool
+	branchBaselines   map[string]branchBaselineMsg
+	branchBaselineReq map[string]bool
+	branchBaselineGen int
 
 	tocCollapsed        map[string]bool
 	tocKey              string
@@ -131,16 +143,18 @@ func newSessionState(id int, target SessionTarget, follow bool, now time.Time) *
 		display = target.Root
 	}
 	return &sessionState{
-		id:           id,
-		root:         target.Root,
-		display:      display,
-		follow:       follow,
-		lastViewedAt: now,
-		vp:           vp,
-		tabs:         map[string]string{},
-		scroll:       map[string]int{},
-		diffs:        map[string]diffMsg{},
-		diffReq:      map[string]bool{},
+		id:                id,
+		root:              target.Root,
+		display:           display,
+		follow:            follow,
+		lastViewedAt:      now,
+		vp:                vp,
+		tabs:              map[string]string{},
+		scroll:            map[string]int{},
+		diffs:             map[string]diffMsg{},
+		diffReq:           map[string]bool{},
+		branchBaselines:   map[string]branchBaselineMsg{},
+		branchBaselineReq: map[string]bool{},
 	}
 }
 
