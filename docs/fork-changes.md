@@ -93,6 +93,11 @@ This document tracks all user-facing features, bug fixes, and infrastructure imp
 
 ## Interactive Navigation, Text Selection & Editor Safety
 
+- **In-app OpenSpec Markdown link navigation, `#fragment` heading anchors & Link Picker (`L`):**
+  - Relative Markdown links pointing to tracked OpenSpec files in the active repository view (main specs, active or archived change artifacts, or `config.yaml`, including linked Git worktrees) open directly inside the viewer in Markdown view (revealing filter-hidden items when needed) without requiring an external editor; local files outside tracked OpenSpec artifacts continue opening in `$VISUAL`/`$EDITOR`/`vi`, and HTTP/HTTPS URLs continue opening in the host browser.
+  - Supports both same-document (`#heading`) and cross-file (`../other/spec.md#heading`) Markdown heading anchors using Goldmark auto-generated heading IDs (case-insensitive, including duplicate `-1`/`-2` suffixes) and scrolling to the exact rendered viewport row after any prepended Table of Contents.
+  - Maintains a per-session Back/Forward navigation stack (up to 64 entries) restoring panel, item, tab, Activity version, diff mode, and exact scroll offset via `backspace`, `ctrl+o`, or `alt+left` (Back) and `alt+right` (Forward), gracefully skipping deleted targets.
+  - Press `L` on any Markdown document containing links to open the centered **Link Picker** overlay showing each link's visible label, destination, and kind badge (`spec`, `change`, `archive`, `config`, `anchor`, `editor`, `web`, `missing`), pre-selecting the first link in or after the visible viewport, with `j`/`k`/arrows/`g`/`G`/wheel navigation, `enter`/`l`/`right`/`1`–`9`/click activation, `esc`/`L`/outside click dismissal, and contextual `L links` / `backspace back` footer hints.
 - **Enhanced Table of Contents (`o`, `O`, markers, and Markdown outlines):**
   - Renders a full-width subtle horizontal divider rule (`─`) beneath the Table of Contents (both expanded and collapsed, excluded from text selection, link coordinates, and content search).
   - Adds `O` to collapse or expand the active document's Table of Contents in place without changing focus or losing the current reading scroll position, and enhances `o` to pre-select the currently visible section when scrolled partway down an expanded document with `esc` restoring the prior viewport scroll offset.

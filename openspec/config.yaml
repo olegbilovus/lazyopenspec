@@ -34,4 +34,8 @@ operations:
       - Launch the built viewer directly through writable `ttyd` bound to the loopback interface. Use Playwright MCP to open it and inspect the rendered UI while exercising the relevant keyboard and mouse controls. Modify the temporary fixtures to check live updates when applicable, then stop `ttyd` and remove the test directories. Report if Playwright MCP or `ttyd` is unavailable.
       - If display scaling causes the ttyd canvas to render at the wrong size, try `-t rendererType=dom` when launching ttyd.
       - For color checks, scope `TERM=xterm-256color` and `COLORTERM=truecolor` to the `ttyd` launch and omit inherited `NO_COLOR` from that process environment.
+      - When a terminal UI change is completed and `ttyd` with Playwright MCP is available, capture verification screenshots at 1280 × 720 showcasing the changed UI, present them to the user after apply completes, and keep them ready to attach to the PR description (without committing binary PNGs to git) for review.
+  archive:
+    guidance:
+      - When opening a PR for a terminal UI change where `ttyd` and Playwright MCP are available, attach the 1280 × 720 verification screenshots to the PR description (for example via `gh pr create --attach`, without committing binary PNGs to git) so reviewers can inspect the rendered UI.
 skillsScope: project

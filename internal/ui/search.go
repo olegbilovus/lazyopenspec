@@ -193,6 +193,7 @@ func searchCmd(ctx context.Context, sid, generation int, docs []searchDocument, 
 	}
 }
 func (m *Model) openSearch() tea.Cmd {
+	m.showLinks = false
 	s := &m.search
 	if s.input.CharLimit == 0 {
 		s.input = newSessionInput()

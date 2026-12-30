@@ -325,6 +325,7 @@ func (m *Model) syncMain() tea.Cmd {
 	}
 	contentKey := fmt.Sprintf("%s|%d|%s|%s|%dx%d|%s|%t|%s|%d|%d|%d|%t|%s", viewKey, tb.mod.UnixNano(), dirty, diffStamp, w, vpH, m.theme.name, m.theme.isDark, state, m.problemCursor, m.historyCursor, m.widthMethod, detail.compact, diagDigest)
 	if contentKey == m.mainKey && tb.content == m.rawContent && m.vp.Width() == w && m.vp.Height() == vpH {
+		m.applyPendingNavigation()
 		return nil
 	}
 	m.resetMainViewport(contentKey, viewKey, tb.content, w, vpH)
@@ -364,8 +365,11 @@ func (m *Model) syncMain() tea.Cmd {
 		content, rows = renderYAML(tb.content, w, m.theme)
 		selectable = true
 	default:
-		content = m.renderer.render(tb.path, tb.mod, tb.content, w, m.theme, mainMarkdownKind(t, tb))
-		m.docLinks, m.docSource = renderedLinkSpans(content, m.widthMethod), tb.path
+		kind := mainMarkdownKind(t, tb)
+		content = m.renderer.render(tb.path, tb.mod, tb.content, w, m.theme, kind)
+		m.docLinks, m.docLinkItems = extractDocumentLinks(content, m.widthMethod)
+		m.docSource = tb.path
+		m.docMeta = docRenderMeta{markdown: true, identity: tb.path, mod: tb.mod, width: w, kind: kind}
 		content = removeLinkMarkers(content, m.widthMethod)
 		selectable = true
 	}
@@ -383,6 +387,7 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 	viewKey := fmt.Sprintf("act:%s|v%d|%t|%t", entry.key, ver.num, m.diffMode, m.diffTotal)
 	contentKey := fmt.Sprintf("%s|%d|%d|%s|%dx%d|%s|%t|%d", viewKey, ver.time.UnixNano(), len(ver.content), baseStamp, w, vpH, m.theme.name, m.theme.isDark, m.widthMethod)
 	if contentKey == m.mainKey && ver.content == m.rawContent && m.vp.Width() == w && m.vp.Height() == vpH {
+		m.applyPendingNavigation()
 		return nil
 	}
 	m.resetMainViewport(contentKey, viewKey, ver.content, w, vpH)
@@ -407,8 +412,11 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 		selectable = true
 	} else {
 		cachePath := fmt.Sprintf("act:%s:v%d", entry.key, ver.num)
-		content = m.renderer.render(cachePath, ver.time, ver.content, w, m.theme, activityMarkdownKind(entry))
-		m.docLinks, m.docSource = renderedLinkSpans(content, m.widthMethod), entry.source
+		kind := activityMarkdownKind(entry)
+		content = m.renderer.render(cachePath, ver.time, ver.content, w, m.theme, kind)
+		m.docLinks, m.docLinkItems = extractDocumentLinks(content, m.widthMethod)
+		m.docSource = entry.source
+		m.docMeta = docRenderMeta{markdown: true, identity: cachePath, mod: ver.time, width: w, kind: kind}
 		content = removeLinkMarkers(content, m.widthMethod)
 		selectable = true
 	}
@@ -423,7 +431,7 @@ func (m *Model) syncMainActivity(entry activityEntry, verIdx, w, vpH int) tea.Cm
 
 // resetMainViewport saves the previous position before preparing the new view.
 func (m *Model) resetMainViewport(contentKey, viewKey, rawContent string, w, h int) {
-	m.docLinks, m.docSource = nil, ""
+	m.docLinks, m.docLinkItems, m.docSource, m.docMeta = nil, nil, "", docRenderMeta{}
 	if m.viewKey != viewKey {
 		m.tocFocused = false
 		m.tocSelected = 0
@@ -463,6 +471,14 @@ func (m *Model) installMainContent(content string, rows []rowMeta, selectable bo
 	m.docRows = rows
 	m.vp.SetContent(content)
 	m.vp.SetYOffset(m.scroll[m.viewKey])
+	m.applyPendingNavigation()
+	if m.showLinks {
+		if len(m.docLinkItems) == 0 {
+			m.closeLinkPicker()
+		} else {
+			m.clampLinkCursor()
+		}
+	}
 	if m.search.highlight != nil {
 		m.refreshViewportSelection()
 		if m.search.scrollPending {

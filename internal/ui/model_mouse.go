@@ -18,6 +18,10 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
 	default:
 		return
 	}
+	if m.showLinks {
+		m.handleLinkPickerWheel(delta)
+		return
+	}
 	if m.showThemes {
 		m.handleThemeWheel(delta)
 		return
@@ -62,17 +66,20 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
 	}
 }
 
-func (m *Model) handleClick(msg tea.MouseClickMsg) {
+func (m *Model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 	if m.search.open {
-		return
+		return nil
 	}
 	mouse := msg.Mouse()
 	if mouse.Button != tea.MouseLeft {
-		return
+		return nil
 	}
 	if m.showHelp {
 		m.handleHelpClick(mouse)
-		return
+		return nil
+	}
+	if m.showLinks {
+		return m.handleLinkPickerClick(mouse)
 	}
 	if mouse.Y == 0 && len(m.sessions) > 1 {
 		_, x0, x1 := m.renderHeaderWithPill()
@@ -82,16 +89,16 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 			} else {
 				m.openSessionsOverlay()
 			}
-			return
+			return nil
 		}
 	}
 	if m.showThemes {
 		m.handleThemeClick(mouse)
-		return
+		return nil
 	}
 	if m.showSessions {
 		m.handleSessionClick(mouse)
-		return
+		return nil
 	}
 	g := m.geometry()
 	if g.main.contains(mouse.X, mouse.Y) {
@@ -101,23 +108,23 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 		if mouse.Y == detail.metadataRow || mouse.Y == detail.tabRow {
 			m.clearSearchHighlight()
 			m.clickMainHeader(detail, mouse.Y, mouse.X-detail.viewport.x)
-			return
+			return nil
 		}
 		vp := detail.viewport
 		if vp.contains(mouse.X, mouse.Y) && m.tocKey != "" {
 			row := m.vp.YOffset() + mouse.Y - vp.y
 			if row < m.tocRows {
 				m.clickOutline(row)
-				return
+				return nil
 			}
 		}
 		if vp.contains(mouse.X, mouse.Y) && m.onProblemsTab() {
 			m.clickProblemRow(mouse.Y)
-			return
+			return nil
 		}
 		if vp.contains(mouse.X, mouse.Y) && m.onHistoryTab() {
 			m.clickHistoryRow(mouse.Y)
-			return
+			return nil
 		}
 		if vp.contains(mouse.X, mouse.Y) && m.tocFocused {
 			m.tocFocused = false
@@ -128,14 +135,14 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 			pos := m.screenToDocPos(mouse.X, mouse.Y)
 			m.sel = selection{dragging: true, active: true, anchor: pos, head: pos}
 		}
-		return
+		return nil
 	}
 	m.clearSelection()
 	for p := range panelID(numLists) {
 		if g.sections[p].contains(mouse.X, mouse.Y) {
 			m.clearSearchHighlight()
 			m.setFocus(p)
-			return
+			return nil
 		}
 		r := g.panels[p]
 		if !r.contains(mouse.X, mouse.Y) {
@@ -159,12 +166,13 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) {
 		if item {
 			m.clickListDiagnostic(p, content, mouse.X)
 		}
-		return
+		return nil
 	}
+	return nil
 }
 
 func (m *Model) handleMotion(msg tea.MouseMotionMsg) {
-	if !m.sel.dragging || m.showHelp || m.showSessions || m.showThemes || len(m.docLines) == 0 {
+	if !m.sel.dragging || m.showHelp || m.showSessions || m.showThemes || m.showLinks || len(m.docLines) == 0 {
 		return
 	}
 	mouse := msg.Mouse()

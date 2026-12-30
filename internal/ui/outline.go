@@ -493,6 +493,9 @@ func (m *Model) withOutline(content, src, identity string, mod time.Time, width 
 	for i := range m.docLinks {
 		m.docLinks[i].line += n
 	}
+	for i := range m.docLinkItems {
+		m.docLinkItems[i].line += n
+	}
 	if m.tocHasReturn && m.tocPreviousRows > 0 && m.tocReturnY >= m.tocPreviousRows {
 		m.tocReturnY = max(n+(m.tocReturnY-m.tocPreviousRows), 0)
 	}

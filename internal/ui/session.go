@@ -97,8 +97,14 @@ type sessionState struct {
 	docLines          []string          // unhighlighted rendered lines currently in vp
 	docRows           []rowMeta         // per-line selection metadata for docLines; nil unless vp shows a rendered diff
 	docLinks          []linkSpan
+	docLinkItems      []docLink
 	docSource         string
-	docSelectable     bool      // whether vp currently shows selectable doc content
+	docMeta           docRenderMeta
+	docSelectable     bool // whether vp currently shows selectable doc content
+	navBack           []navLocation
+	navForward        []navLocation
+	pendingScroll     *int
+	pendingAnchor     string
 	sel               selection // active mouse drag selection in vp
 	keySel            keyboardSelection
 	diffs             map[string]diffMsg
@@ -200,6 +206,7 @@ func (m *Model) openSessionsOverlay() {
 		m.closeThemesOverlay(true)
 	}
 	m.showHelp = false
+	m.showLinks = false
 	m.showSessions = true
 	m.addingSession = false
 	m.sessionInputErr = ""
@@ -220,6 +227,7 @@ func (m *Model) switchSession(idx int) {
 	if idx < 0 || idx >= len(m.sessions) {
 		return
 	}
+	m.showLinks = false
 	if m.sessionState != nil {
 		m.sessionState.lastViewedAt = m.now
 	}
@@ -243,6 +251,7 @@ func (m *Model) removeSession(idx int) {
 }
 
 func (m *Model) dropSession(idx int) {
+	m.showLinks = false
 	m.sessions = slices.Delete(m.sessions, idx, idx+1)
 	switch {
 	case idx < m.active:
