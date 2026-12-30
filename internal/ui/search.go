@@ -104,7 +104,7 @@ func searchText(doc searchDocument, renderer *mdRenderer, th theme, wm ansi.Meth
 	if doc.config {
 		rendered, _ = renderYAML(doc.content, width, th)
 	} else {
-		rendered = renderer.render(doc.path, time.Time{}, doc.content, 0, th.glamourStyle())
+		rendered = renderer.render(doc.path, time.Time{}, doc.content, 0, th, searchDocMarkdownKind(doc))
 		rendered = removeLinkMarkers(rendered, wm)
 	}
 	if doc.config {
@@ -146,7 +146,8 @@ func searchRunCached(ctx context.Context, docs []searchDocument, query string, t
 		if ctx.Err() != nil {
 			return nil, cache
 		}
-		key := fmt.Sprintf("%s|%s|%d|%t|%s", doc.path, th.glamourStyle(), wm, doc.config, doc.content)
+		kind := searchDocMarkdownKind(doc)
+		key := fmt.Sprintf("%s|%s|%d|%d|%t|%s", doc.path, th.glamourStyle(), kind, wm, doc.config, doc.content)
 		rendered, ok := cache[key]
 		if !ok {
 			rendered = searchText(doc, renderer, th, wm)

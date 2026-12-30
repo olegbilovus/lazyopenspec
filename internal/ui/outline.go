@@ -312,13 +312,13 @@ func (m Model) outlineBadgeSuffix(b outlineBadge) []tocSuffixPart {
 		parts = append(parts, tocSuffixPart{text: prefix + sym, style: st})
 	}
 	if b.hasError {
-		add("✗", m.theme.remSt)
+		add("✗", m.theme.errBold)
 	}
 	if b.hasWarning {
 		add("!", m.theme.modSt)
 	}
 	if b.hasConflict {
-		add("⇄", m.theme.remSt)
+		add("⇄", m.theme.errBold)
 	}
 	return parts
 }
@@ -393,7 +393,7 @@ func (m *Model) withOutline(content, src, identity string, mod time.Time, width 
 		return content, nil
 	}
 
-	positions := m.renderer.outlineRows(identity, mod, src, width, m.theme.glamourStyle(), entries, m.widthMethod)
+	positions := m.renderer.outlineRows(identity, mod, src, width, m.theme, outlineModeMarkdownKind(opts.mode), entries, m.widthMethod)
 	badges := outlineEntryBadges(src, entries, opts)
 	m.tocKey = identity
 	m.tocDefaultCollapsed = opts.defaultCollapsed

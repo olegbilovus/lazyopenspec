@@ -117,13 +117,13 @@ func (m Model) changeHeader(c spec.Change, w int) []string {
 	default:
 		summary = "(no proposal yet)"
 	}
-	line2 := " " + th.muted.Render(summary)
+	line2 := " " + th.mutedItalic.Render(summary)
 	originAvail := w - 1
 	if summary != "" {
 		originAvail -= ansi.StringWidth(summary) + 2
 	}
 	if origin := m.originLabel(c.ID, originAvail); origin != "" {
-		line2 = " " + th.muted.Render(origin+"  "+summary)
+		line2 = " " + th.muted.Render(origin+"  ") + th.mutedItalic.Render(summary)
 	}
 	line3, _ := m.changeHeaderRow3(c, w)
 	return []string{line1, line2, line3}
@@ -197,13 +197,13 @@ func (m Model) specHeader(s spec.Spec, w int) []string {
 	if purpose == "" {
 		purpose = "(no purpose)"
 	}
-	line2 := " " + th.muted.Render(purpose)
+	line2 := " " + th.mutedItalic.Render(purpose)
 	originAvail := w - 1
 	if purpose != "" {
 		originAvail -= ansi.StringWidth(purpose) + 2
 	}
 	if origin := m.originLabel(s.ID, originAvail); origin != "" {
-		line2 = " " + th.muted.Render(origin+"  "+purpose)
+		line2 = " " + th.muted.Render(origin+"  ") + th.mutedItalic.Render(purpose)
 	}
 	line3, _ := m.specHeaderRow3(s, w)
 	return []string{line1, line2, line3}

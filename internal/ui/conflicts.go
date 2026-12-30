@@ -78,7 +78,7 @@ func (m *Model) indexConflict(c spec.Conflict) {
 }
 
 func (m Model) conflictLabel(n int) string {
-	return m.theme.remSt.Render(plural(n, "conflict"))
+	return m.theme.errBold.Render(plural(n, "conflict"))
 }
 
 type badgeSpan struct {
@@ -133,7 +133,7 @@ func (m Model) listRowRight(p panelID, i, w int) (segments, string, lipgloss.Sty
 	right := base
 	if n := len(m.conflictsByItem[key]); n > 0 {
 		conflictBadge = "⇄" + strconv.Itoa(n)
-		right = append(segments{{th.remSt, conflictBadge + " "}}, base...)
+		right = append(segments{{th.errBold, conflictBadge + " "}}, base...)
 	}
 	var probBadge string
 	if len(probSegs) > 0 {

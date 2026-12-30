@@ -156,7 +156,8 @@ func TestWindowsAbsoluteLink(t *testing.T) {
 
 func TestRenderedLinkSpansGlamour(t *testing.T) {
 	r := newMDRenderer()
-	content := r.render("links.md", time.Time{}, "[same](first.md) [same][ref]\n\n[ref]: second.md\n", 80, "dark")
+	th := newThemeByName(DefaultTheme, true)
+	content := r.render("links.md", time.Time{}, "[same](first.md) [same][ref]\n\n[ref]: second.md\n", 80, th, mdDocGeneric)
 	spans := renderedLinkSpans(content, ansi.WcWidth)
 	found := map[string]bool{}
 	for _, span := range spans {
@@ -169,7 +170,8 @@ func TestRenderedLinkSpansGlamour(t *testing.T) {
 
 func TestRenderedLinkSpansWrappedAutolink(t *testing.T) {
 	r := newMDRenderer()
-	content := r.render("links.md", time.Time{}, "[a long label that should wrap over multiple lines](file.md)\n\n<https://example.org>\n", 24, "dark")
+	th := newThemeByName(DefaultTheme, true)
+	content := r.render("links.md", time.Time{}, "[a long label that should wrap over multiple lines](file.md)\n\n<https://example.org>\n", 24, th, mdDocGeneric)
 	spans := renderedLinkSpans(content, ansi.WcWidth)
 	lines := map[int]bool{}
 	web := false
@@ -186,7 +188,8 @@ func TestRenderedLinkSpansWrappedAutolink(t *testing.T) {
 
 func TestRenderedFragmentLink(t *testing.T) {
 	r := newMDRenderer()
-	content := r.render("links.md", time.Time{}, "[section](#section)", 80, "dark")
+	th := newThemeByName(DefaultTheme, true)
+	content := r.render("links.md", time.Time{}, "[section](#section)", 80, th, mdDocGeneric)
 	spans := renderedLinkSpans(content, ansi.WcWidth)
 	if len(spans) == 0 || spans[0].target != "./#section" {
 		t.Fatalf("fragment link missing: %#v; rendered %q", spans, content)
@@ -195,15 +198,16 @@ func TestRenderedFragmentLink(t *testing.T) {
 
 func TestLinkSpansResizeAndLiveContent(t *testing.T) {
 	r := newMDRenderer()
+	th := newThemeByName(DefaultTheme, true)
 	stamp := time.Time{}
 	src := "[a long label that wraps in a narrow pane](first.md)"
 	for _, width := range []int{24, 80} {
-		spans := renderedLinkSpans(r.render("doc.md", stamp, src, width, "dark"), ansi.WcWidth)
+		spans := renderedLinkSpans(r.render("doc.md", stamp, src, width, th, mdDocGeneric), ansi.WcWidth)
 		if len(spans) == 0 || spans[0].target != "first.md" {
 			t.Fatalf("width %d: %#v", width, spans)
 		}
 	}
-	changed := renderedLinkSpans(r.render("doc.md", stamp, "[a new label](second.md)", 80, "dark"), ansi.WcWidth)
+	changed := renderedLinkSpans(r.render("doc.md", stamp, "[a new label](second.md)", 80, th, mdDocGeneric), ansi.WcWidth)
 	if len(changed) == 0 || changed[0].target != "second.md" {
 		t.Fatalf("stale spans: %#v", changed)
 	}

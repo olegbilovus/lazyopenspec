@@ -87,7 +87,7 @@ func (m *Model) renderHistory(t target, hs []specHistoryEntry, w int) string {
 	m.historyFirst = make([]int, len(hs))
 	if len(hs) == 0 {
 		m.historySelectedID = ""
-		return th.muted.Render("\n  No archived history.")
+		return th.mutedItalic.Render("\n  No archived history.")
 	}
 	if m.historySelectedID != "" {
 		found := -1

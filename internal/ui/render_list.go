@@ -86,7 +86,7 @@ func (m Model) listRows(p panelID, w, h int) []string {
 		if m.filters[p] != "" {
 			empty = "no matches"
 		}
-		rows = append(rows, " "+m.theme.subtle.Render(empty))
+		rows = append(rows, " "+m.theme.mutedItalic.Render(empty))
 	}
 	for i := m.offsets[p]; i < min(n, m.offsets[p]+h); i++ {
 		sel := i == m.cursors[p]

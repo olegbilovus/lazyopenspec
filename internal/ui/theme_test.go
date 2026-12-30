@@ -7,15 +7,19 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/olegbilovus/lazyopenspec/internal/diffx"
+	"github.com/olegbilovus/lazyopenspec/internal/spec"
 )
 
 func TestAllThemesValidInLightAndDark(t *testing.T) {
 	names := ThemeNames()
-	if len(names) != 7 {
-		t.Fatalf("ThemeNames() = %v (len %d), want 7 themes", names, len(names))
+	if len(names) != 8 {
+		t.Fatalf("ThemeNames() = %v (len %d), want 8 themes", names, len(names))
 	}
-	want := []string{"default", "matte-industrial", "catppuccin-mocha", "tokyo-night", "gruvbox", "nord", "dracula"}
+	want := []string{"default", "matte-industrial", "catppuccin-mocha", "tokyo-night", "gruvbox", "nord", "dracula", "cyber-oled"}
 	for i, w := range want {
 		if names[i] != w {
 			t.Errorf("ThemeNames()[%d] = %q, want %q", i, names[i], w)
@@ -57,7 +61,7 @@ func TestThemePickerLivePreviewConfirmAndCancel(t *testing.T) {
 		t.Fatalf("live preview failed: themeName=%q theme.name=%q", m.themeName, m.theme.name)
 	}
 	overlay := ansi.Strip(m.View().Content)
-	if !strings.Contains(overlay, "Themes (7)") || !strings.Contains(overlay, "matte-industrial") || !strings.Contains(overlay, "■") {
+	if !strings.Contains(overlay, "Themes (8)") || !strings.Contains(overlay, "matte-industrial") || !strings.Contains(overlay, "cyber-oled") || !strings.Contains(overlay, "■") {
 		t.Fatalf("theme picker overlay missing expected content:\n%s", overlay)
 	}
 	// Centered modal keeps the underlying panels visible for live preview.
@@ -82,11 +86,16 @@ func TestThemePickerLivePreviewConfirmAndCancel(t *testing.T) {
 		t.Fatalf("after confirm: showThemes=%v themeName=%q", m.showThemes, m.themeName)
 	}
 
-	// Quick-jump via number key 6 -> nord.
+	// Quick-jump via number key 6 -> nord, and 8 -> cyber-oled.
 	m = step(t, m, key("t"))
 	m = step(t, m, key("6"))
 	if m.showThemes || m.themeName != "nord" {
 		t.Fatalf("after quick-jump 6: showThemes=%v themeName=%q", m.showThemes, m.themeName)
+	}
+	m = step(t, m, key("t"))
+	m = step(t, m, key("8"))
+	if m.showThemes || m.themeName != "cyber-oled" {
+		t.Fatalf("after quick-jump 8: showThemes=%v themeName=%q", m.showThemes, m.themeName)
 	}
 
 	// Click row 1 inside centered modal (matte-industrial -> Y = r.y + 2 + 1).
@@ -181,6 +190,131 @@ func relativeLuminance(c color.Color) float64 {
 	return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
 }
 
+func contrastRatio(fg, bg color.Color) float64 {
+	l1 := relativeLuminance(fg)
+	l2 := relativeLuminance(bg)
+	if l1 < l2 {
+		l1, l2 = l2, l1
+	}
+	return (l1 + 0.05) / (l2 + 0.05)
+}
+
+func hasSGRParam(s, param string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\x1b' || i+1 >= len(s) || s[i+1] != '[' {
+			continue
+		}
+		j := i + 2
+		for j < len(s) && s[j] != 'm' && ((s[j] >= '0' && s[j] <= '9') || s[j] == ';') {
+			j++
+		}
+		if j < len(s) && s[j] == 'm' {
+			for _, tok := range strings.Split(s[i+2:j], ";") {
+				if tok == param {
+					return true
+				}
+			}
+			i = j
+		}
+	}
+	return false
+}
+
+func TestThemePaletteContrast(t *testing.T) {
+	darkBg := lipgloss.Color("#16181D")
+	lightBg := lipgloss.Color("#FFFFFF")
+	seenStyles := make(map[string]bool)
+
+	for _, spec := range builtinThemes {
+		for _, isDark := range []bool{true, false} {
+			bg := lightBg
+			mode := "light"
+			if isDark {
+				bg = darkBg
+				mode = "dark"
+			}
+			p := spec.palette(isDark)
+			th := newThemeByName(spec.name, isDark)
+			key := th.glamourStyle()
+			if seenStyles[key] {
+				t.Errorf("duplicate glamourStyle %q for %s/%s", key, spec.name, mode)
+			}
+			seenStyles[key] = true
+
+			textCR := contrastRatio(p.text, bg)
+			if textCR < 4.5 {
+				t.Errorf("%s (%s): text %s contrast = %.2f < 4.50", spec.name, mode, colorHex(p.text), textCR)
+			}
+			dimCR := contrastRatio(p.dim, bg)
+			if textCR <= dimCR {
+				t.Errorf("%s (%s): text contrast (%.2f) should exceed dim contrast (%.2f)", spec.name, mode, textCR, dimCR)
+			}
+			tokens := []struct {
+				name string
+				c    color.Color
+			}{
+				{"dim", p.dim},
+				{"accent", p.accent},
+				{"added", p.added},
+				{"modified", p.modified},
+				{"removed", p.removed},
+				{"renamed", p.renamed},
+			}
+			for _, tok := range tokens {
+				if cr := contrastRatio(tok.c, bg); cr < 4.0 {
+					t.Errorf("%s (%s): %s %s contrast = %.2f < 4.00", spec.name, mode, tok.name, colorHex(tok.c), cr)
+				}
+			}
+		}
+	}
+}
+
+func TestThemeChromeTypography(t *testing.T) {
+	th := newThemeByName(DefaultTheme, true)
+	if s := th.mutedItalic.Render("summary"); !hasSGRParam(s, "3") {
+		t.Errorf("mutedItalic missing italic SGR (3): %q", s)
+	}
+	if s := th.diffHunkBar.Render("@@ -1,2 +1,2 @@"); !hasSGRParam(s, "3") {
+		t.Errorf("diffHunkBar missing italic SGR (3): %q", s)
+	}
+	if s := th.errBold.Render("✗ 2"); !hasSGRParam(s, "1") {
+		t.Errorf("errBold missing bold SGR (1): %q", s)
+	}
+	if s := th.tabActive.Render("proposal.md"); !hasSGRParam(s, "1") || !hasSGRParam(s, "4") {
+		t.Errorf("tabActive missing bold (1) or underline (4) SGR: %q", s)
+	}
+	if s := th.title.Render("[1] Changes"); !hasSGRParam(s, "1") {
+		t.Errorf("title missing bold SGR (1): %q", s)
+	}
+
+	m := fixtureModel(t, 120, 30)
+	chHeader := m.changeHeader(spec.Change{Name: "demo", Summary: "Short summary"}, 80)
+	if !hasSGRParam(chHeader[1], "3") {
+		t.Errorf("changeHeader summary missing italic SGR: %q", chHeader[1])
+	}
+	spHeader := m.specHeader(spec.Spec{ID: "auth", Title: "Auth", Purpose: "Handles tokens"}, 80)
+	if !hasSGRParam(spHeader[1], "3") {
+		t.Errorf("specHeader purpose missing italic SGR: %q", spHeader[1])
+	}
+	diffOut, _ := renderGitLabDiff(diffx.Parse("--- a.md\n+++ a.md\n@@ -1,1 +1,1 @@\n-old\n+new\n"), "a.md", "HEAD", 60, th)
+	var hunkLine string
+	for _, l := range strings.Split(diffOut, "\n") {
+		if strings.Contains(ansi.Strip(l), "@@") {
+			hunkLine = l
+			break
+		}
+	}
+	if !hasSGRParam(hunkLine, "3") {
+		t.Errorf("rendered diff hunk bar missing italic SGR: %q", hunkLine)
+	}
+	if badge := m.problemChip([]spec.Problem{{Level: spec.LevelError}}); !hasSGRParam(badge, "1") {
+		t.Errorf("error problemChip missing bold SGR: %q", badge)
+	}
+	if cLabel := m.conflictLabel(2); !hasSGRParam(cLabel, "1") {
+		t.Errorf("conflictLabel missing bold SGR: %q", cLabel)
+	}
+}
+
 func TestDarkThemeFreshnessContrast(t *testing.T) {
 	for _, spec := range builtinThemes {
 		p := spec.palette(true)
@@ -209,7 +343,7 @@ func TestThemePickerFooterHintsResponsive(t *testing.T) {
 	if strings.Contains(narrow, "…") {
 		t.Fatalf("60x16 theme picker footer truncated mid-token: %q", narrow)
 	}
-	for _, want := range []string{"enter apply", "1-7 pick", "j/k preview", "esc/t cancel"} {
+	for _, want := range []string{"enter apply", "1-8 pick", "j/k preview", "esc/t cancel"} {
 		if !strings.Contains(narrow, want) {
 			t.Errorf("60x16 theme picker footer %q missing %q", narrow, want)
 		}
@@ -222,7 +356,7 @@ func TestThemePickerFooterHintsResponsive(t *testing.T) {
 	if strings.Contains(wide, "…") {
 		t.Fatalf("140x40 theme picker footer truncated: %q", wide)
 	}
-	for _, want := range []string{"j/k preview", "enter/click apply", "1-7 pick", "esc/t cancel"} {
+	for _, want := range []string{"j/k preview", "enter/click apply", "1-8 pick", "esc/t cancel"} {
 		if !strings.Contains(wide, want) {
 			t.Errorf("140x40 theme picker footer %q missing %q", wide, want)
 		}

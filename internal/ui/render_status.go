@@ -48,7 +48,7 @@ func (m Model) renderHeaderWithPill() (string, int, int) {
 		errors = snapshot.ErrorCount()
 	}
 	if errors > 0 {
-		left = append(left, th.remSt.Render("✗ "+plural(errors, "error")))
+		left = append(left, th.errBold.Render("✗ "+plural(errors, "error")))
 	}
 	pathIndex := len(left)
 	left = append(left, "")
@@ -153,7 +153,7 @@ func (m Model) renderCompactStatus(name, pill string, errors int, optional, righ
 		parts = append(parts, m.conflictLabel(m.conflictCount))
 	}
 	if errors > 0 {
-		parts = append(parts, m.theme.remSt.Render("✗ "+plural(errors, "error")))
+		parts = append(parts, m.theme.errBold.Render("✗ "+plural(errors, "error")))
 	}
 	remaining := m.width - 1 - lipgloss.Width(strings.Join(parts, "  "))
 	if len(parts) > 0 {
@@ -166,10 +166,10 @@ func (m Model) renderCompactStatus(name, pill string, errors int, optional, righ
 			parts = append(parts, pill)
 		}
 		if m.conflictCount > 0 {
-			parts = append(parts, m.theme.remSt.Render(fmt.Sprintf("⇄%d", m.conflictCount)))
+			parts = append(parts, m.theme.errBold.Render(fmt.Sprintf("⇄%d", m.conflictCount)))
 		}
 		if errors > 0 {
-			parts = append(parts, m.theme.remSt.Render(fmt.Sprintf("✗%d", errors)))
+			parts = append(parts, m.theme.errBold.Render(fmt.Sprintf("✗%d", errors)))
 		}
 		remaining = m.width - 3 - lipgloss.Width(strings.Join(parts, "  "))
 	}
@@ -222,7 +222,7 @@ func (m Model) renderCompactStatus(name, pill string, errors int, optional, righ
 func (m Model) renderFooter() string {
 	th := m.theme
 	if m.err != nil {
-		return ansi.Truncate(th.remSt.Render(" error: "+m.err.Error()), m.width, "…")
+		return ansi.Truncate(th.errBold.Render(" error: "+m.err.Error()), m.width, "…")
 	}
 	hint := func(k, d string) string { return th.key.Render(k) + " " + th.keyDesc.Render(d) }
 	var hints []string
