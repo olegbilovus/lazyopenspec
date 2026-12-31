@@ -2,16 +2,17 @@ package ui
 
 import (
 	"bytes"
-	tea "charm.land/bubbletea/v2"
 	"context"
-	"github.com/charmbracelet/colorprofile"
-	"github.com/olegbilovus/lazyopenspec/internal/gitx"
-	"github.com/olegbilovus/lazyopenspec/internal/spec"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/olegbilovus/lazyopenspec/internal/gitx"
+	"github.com/olegbilovus/lazyopenspec/internal/spec"
 )
 
 func TestSearchRenderedLinkAndUnicode(t *testing.T) {
@@ -434,39 +435,405 @@ func TestSearchHighlightContrastAndNoColor(t *testing.T) {
 	}
 }
 func TestSearchSelectedResultStyle(t *testing.T) {
-	for _, dark := range []bool{false, true} {
+	themes := []struct {
+		name string
+		dark bool
+		oled bool
+	}{
+		{DefaultTheme, false, false},
+		{DefaultTheme, true, false},
+		{DefaultTheme, true, true},
+		{"catppuccin-mocha", true, false},
+		{"cyber", true, true},
+	}
+	for _, tc := range themes {
 		for _, width := range []int{20, 70} {
-			m := New(Options{Root: t.TempDir()})
-			m.theme = newThemeByName(DefaultTheme, dark)
+			m := New(Options{Root: t.TempDir(), Theme: tc.name, OLEDBlack: tc.oled})
+			m.isDark = tc.dark
+			m.theme = newThemeWithOLED(tc.name, tc.dark || tc.oled, tc.oled)
+			m.search.input = newSessionInput()
+			m.search.input.SetValue("needle")
 			m.search.results = []searchResult{
-				{document: searchDocument{item: "first", artifact: "spec.md"}, excerpt: "first excerpt"},
-				{document: searchDocument{item: "second", artifact: "spec.md"}, excerpt: "second excerpt"},
+				{
+					document:   searchDocument{item: "first", artifact: "spec.md"},
+					excerpt:    "first needle excerpt",
+					matchStart: 6,
+					matchLen:   6,
+				},
+				{
+					document:   searchDocument{item: "second", artifact: "spec.md"},
+					excerpt:    "second needle excerpt",
+					matchStart: 7,
+					matchLen:   6,
+				},
 			}
 			m.search.cursor = 1
 			got := m.renderSearch(rect{w: width, h: 8})
-			var selected string
+			var selected, unselected string
 			for _, line := range strings.Split(got, "\n") {
-				if strings.Contains(ansi.Strip(line), "▌ second") {
+				if cellWidth(line, m.widthMethod) > width {
+					t.Fatalf("%+v width=%d: row exceeds width: %q", tc, width, line)
+				}
+				plain := ansi.Strip(line)
+				if strings.Contains(plain, "▌ second") {
 					selected = line
 				}
-				if strings.Contains(ansi.Strip(line), "first") && strings.Contains(line, "48;2;255;215;0") {
-					t.Fatalf("unselected row highlighted: %q", line)
-				}
-				if cellWidth(line, m.widthMethod) > width {
-					t.Fatalf("row exceeds width %d: %q", width, line)
+				if strings.Contains(plain, "first/") {
+					unselected = line
 				}
 			}
-			if !strings.Contains(selected, "48;2;255;215;0") || !strings.Contains(selected, "38;2;0;0;0") {
-				t.Fatalf("dark=%v width=%d: selected row missing colors: %q", dark, width, selected)
+			if selected == "" || unselected == "" {
+				t.Fatalf("%+v width=%d: missing rows:\n%s", tc, width, got)
 			}
-			var plain bytes.Buffer
-			writer := &colorprofile.Writer{Forward: &plain, Profile: colorprofile.ASCII}
-			if _, err := writer.WriteString(selected); err != nil {
-				t.Fatal(err)
+			// Label prefix on selected row must NOT be painted solid yellow; only the matched excerpt span is highlighted.
+			selBeforeColon, selAfterColon, ok := strings.Cut(selected, ":")
+			if !ok {
+				t.Fatalf("%+v width=%d: selected row missing separator: %q", tc, width, selected)
 			}
-			if !strings.Contains(ansi.Strip(plain.String()), "▌ second") || (!strings.Contains(plain.String(), "\x1b[4m") && !strings.Contains(plain.String(), ";4m")) {
-				t.Fatalf("selected row lost no-color indicator: %q", plain.String())
+			if strings.Contains(selBeforeColon, "48;2;255;215;0") {
+				t.Fatalf("%+v width=%d: selected label painted full yellow: %q", tc, width, selBeforeColon)
+			}
+			// Selected row uses theme selection background on the label/cursor.
+			r, g, b, _ := m.theme.selBg.RGBA()
+			wantSelBg := fmt.Sprintf("48;2;%d;%d;%d", r>>8, g>>8, b>>8)
+			if !strings.Contains(selBeforeColon, wantSelBg) {
+				t.Fatalf("%+v width=%d: selected row missing theme selBg %s: %q", tc, width, wantSelBg, selBeforeColon)
+			}
+			// Both selected and unselected rows highlight the matched span inside the excerpt.
+			if !strings.Contains(selAfterColon, "48;2;255;215;0") || !strings.Contains(selAfterColon, "38;2;0;0;0") {
+				t.Fatalf("%+v width=%d: selected excerpt missing match highlight: %q", tc, width, selAfterColon)
+			}
+			unselBeforeColon, unselAfterColon, ok := strings.Cut(unselected, ":")
+			if !ok {
+				t.Fatalf("%+v width=%d: unselected row missing separator: %q", tc, width, unselected)
+			}
+			if strings.Contains(unselBeforeColon, "48;2;255;215;0") {
+				t.Fatalf("%+v width=%d: unselected label unexpectedly highlighted: %q", tc, width, unselBeforeColon)
+			}
+			if !strings.Contains(unselAfterColon, "48;2;255;215;0") || !strings.Contains(unselAfterColon, "38;2;0;0;0") {
+				t.Fatalf("%+v width=%d: unselected excerpt missing match highlight: %q", tc, width, unselAfterColon)
+			}
+			// Monochrome / ASCII fallback preserves ▌ selection indicator and underline on matched spans.
+			for _, labelAndRow := range []struct {
+				name string
+				row  string
+				sel  bool
+			}{{"selected", selected, true}, {"unselected", unselected, false}} {
+				var plain bytes.Buffer
+				writer := &colorprofile.Writer{Forward: &plain, Profile: colorprofile.ASCII}
+				if _, err := writer.WriteString(labelAndRow.row); err != nil {
+					t.Fatal(err)
+				}
+				if labelAndRow.sel && !strings.Contains(ansi.Strip(plain.String()), "▌ second") {
+					t.Fatalf("%+v width=%d: selected row lost cursor under ASCII: %q", tc, width, plain.String())
+				}
+				if !strings.Contains(plain.String(), "\x1b[4m") && !strings.Contains(plain.String(), ";4m") {
+					t.Fatalf("%+v width=%d: %s row lost underline under ASCII: %q", tc, width, labelAndRow.name, plain.String())
+				}
 			}
 		}
+	}
+}
+
+func TestSearchExcerptMatchOffsetsAndFallback(t *testing.T) {
+	th := newThemeByName(DefaultTheme, true)
+	docs := []searchDocument{
+		{path: "unicode.md", content: "Intro line\nRead [Café guide](https://example.com) for details."},
+		{path: "ascii.md", content: "Prefix before NeedleMatch suffix."},
+	}
+	unicodeHits := searchRun(context.Background(), docs, "CAFÉ", th, ansi.WcWidth)
+	if len(unicodeHits) != 1 {
+		t.Fatalf("unicode hits = %+v", unicodeHits)
+	}
+	u := unicodeHits[0]
+	uRunes := []rune(u.excerpt)
+	if u.matchLen != 4 || string(uRunes[u.matchStart:u.matchStart+u.matchLen]) != "Café" {
+		t.Fatalf("unicode span [%d:%d] in %q", u.matchStart, u.matchStart+u.matchLen, u.excerpt)
+	}
+
+	asciiHits := searchRun(context.Background(), docs, "needlematch", th, ansi.WcWidth)
+	if len(asciiHits) != 1 {
+		t.Fatalf("ascii hits = %+v", asciiHits)
+	}
+	a := asciiHits[0]
+	aRunes := []rune(a.excerpt)
+	if a.matchLen != len("needlematch") || string(aRunes[a.matchStart:a.matchStart+a.matchLen]) != "NeedleMatch" {
+		t.Fatalf("ascii span [%d:%d] in %q", a.matchStart, a.matchStart+a.matchLen, a.excerpt)
+	}
+
+	// Synthetic searchResult without precomputed matchStart/matchLen falls back to query matching.
+	synthetic := searchResult{excerpt: "Read Café guide today"}
+	start, length, ok := searchExcerptMatchRange(synthetic, "café")
+	if !ok || start != 5 || length != 4 {
+		t.Fatalf("fallback range = (%d, %d, %v), want (5, 4, true)", start, length, ok)
+	}
+	if _, _, ok := searchExcerptMatchRange(synthetic, "missing"); ok {
+		t.Fatal("unexpected fallback match for missing query")
+	}
+}
+
+func TestSearchNarrowExcerptTrimsLeadingContext(t *testing.T) {
+	m := New(Options{Root: t.TempDir()})
+	m.theme = newThemeByName(DefaultTheme, true)
+	m.search.input = newSessionInput()
+	m.search.input.SetValue("targetword")
+	prefix := "this is a very long leading prefix before the actual "
+	excerpt := prefix + "targetword appears in the middle"
+	m.search.results = []searchResult{{
+		document:   searchDocument{item: "draft", artifact: "proposal.md"},
+		excerpt:    excerpt,
+		matchStart: len([]rune(prefix)),
+		matchLen:   len([]rune("targetword")),
+	}}
+	got := m.renderSearch(rect{w: 44, h: 8})
+	var row string
+	for _, line := range strings.Split(got, "\n") {
+		if cellWidth(line, m.widthMethod) > 44 {
+			t.Fatalf("line exceeds width 44: %q", line)
+		}
+		if strings.Contains(ansi.Strip(line), "▌ draft") {
+			row = line
+		}
+	}
+	if row == "" {
+		t.Fatalf("missing result row:\n%s", got)
+	}
+	plain := ansi.Strip(row)
+	if !strings.Contains(plain, "…") || !strings.Contains(plain, "targetword") {
+		t.Fatalf("expected leading ellipsis and visible targetword, got %q", plain)
+	}
+	if !strings.Contains(row, "48;2;255;215;0") {
+		t.Fatalf("missing highlight on targetword: %q", row)
+	}
+}
+
+func TestSearchEmptyLoadingAndCounterStates(t *testing.T) {
+	m := New(Options{Root: t.TempDir()})
+	m.theme = newThemeByName(DefaultTheme, true)
+	m.search.input = newSessionInput()
+
+	// Empty query shows "type to search…" and "0 results".
+	emptyFrame := ansi.Strip(m.renderSearch(rect{w: 60, h: 10}))
+	if !strings.Contains(emptyFrame, "type to search…") || !strings.Contains(emptyFrame, "0 results") {
+		t.Fatalf("empty state:\n%s", emptyFrame)
+	}
+
+	// Busy state shows "searching…".
+	m.search.input.SetValue("foo")
+	m.search.busy = true
+	busyFrame := ansi.Strip(m.renderSearch(rect{w: 60, h: 10}))
+	if strings.Count(busyFrame, "searching…") < 2 {
+		t.Fatalf("busy state should show searching… in body and footer:\n%s", busyFrame)
+	}
+
+	// Non-empty query with zero results shows "no results".
+	m.search.busy = false
+	noMatchFrame := ansi.Strip(m.renderSearch(rect{w: 60, h: 10}))
+	if !strings.Contains(noMatchFrame, "no results") || !strings.Contains(noMatchFrame, "0 results") {
+		t.Fatalf("no-results state:\n%s", noMatchFrame)
+	}
+
+	// Results show "i of N" counter.
+	m.search.results = []searchResult{
+		{document: searchDocument{item: "a", artifact: "spec.md"}, excerpt: "foo one", matchStart: 0, matchLen: 3},
+		{document: searchDocument{item: "b", artifact: "spec.md"}, excerpt: "foo two", matchStart: 0, matchLen: 3},
+	}
+	m.search.cursor = 1
+	resFrame := ansi.Strip(m.renderSearch(rect{w: 60, h: 10}))
+	if !strings.Contains(resFrame, "2 of 2") {
+		t.Fatalf("expected 2 of 2 counter:\n%s", resFrame)
+	}
+}
+
+func makeSearchScrollModel(t *testing.T, count int) Model {
+	t.Helper()
+	root := t.TempDir()
+	m := New(Options{Root: root})
+	m = step(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	changes := make([]spec.Change, 0, count)
+	for i := range count {
+		id := fmt.Sprintf("change-%02d", i)
+		p := filepath.Join(root, "openspec", "changes", id, "proposal.md")
+		body := strings.Repeat("line\n", 40) + fmt.Sprintf("match %02d needle here", i)
+		changes = append(changes, spec.Change{
+			ID:        id,
+			Dir:       filepath.Dir(p),
+			Artifacts: []spec.Artifact{{Rel: "proposal.md", Path: p, Content: body}},
+		})
+	}
+	m = step(t, m, loadedMsg{snap: &spec.Snapshot{Exists: true, Changes: changes}})
+	m.openSearch()
+	m.search.input.SetValue("needle")
+	cmd := m.runSearch()
+	m = step(t, m, cmd())
+	if len(m.search.results) != count {
+		t.Fatalf("got %d results, want %d", len(m.search.results), count)
+	}
+	return m
+}
+
+func TestSearchMouseWheelAndPaging(t *testing.T) {
+	m := makeSearchScrollModel(t, 20)
+	listH := searchLayout(m.searchRect()).listHeight
+	if listH <= 0 || listH >= 20 {
+		t.Fatalf("unexpected listHeight %d", listH)
+	}
+	origPanelCursor := m.cursors[panelChanges]
+	origMainY := m.vp.YOffset()
+
+	// Scroll wheel down past the bottom of the visible window.
+	r := m.searchRect()
+	for range listH + 2 {
+		m = step(t, m, tea.MouseWheelMsg{X: r.x + 2, Y: r.y + 4, Button: tea.MouseWheelDown})
+	}
+	if m.search.cursor != listH+2 || m.search.offset != 3 {
+		t.Fatalf("after wheel down: cursor=%d offset=%d (listH=%d)", m.search.cursor, m.search.offset, listH)
+	}
+	if m.cursors[panelChanges] != origPanelCursor || m.vp.YOffset() != origMainY {
+		t.Fatalf("wheel leaked to background: panelCursor=%d mainY=%d", m.cursors[panelChanges], m.vp.YOffset())
+	}
+
+	// Scroll wheel up.
+	m = step(t, m, tea.MouseWheelMsg{X: r.x + 2, Y: r.y + 4, Button: tea.MouseWheelUp})
+	if m.search.cursor != listH+1 {
+		t.Fatalf("after wheel up: cursor=%d, want %d", m.search.cursor, listH+1)
+	}
+
+	// Reset to top and test pgdown / pgup.
+	m.search.cursor, m.search.offset = 0, 0
+	m = step(t, m, tea.KeyPressMsg{Code: tea.KeyPgDown})
+	if m.search.cursor != listH || m.search.offset != 1 {
+		t.Fatalf("after pgdown: cursor=%d offset=%d (listH=%d)", m.search.cursor, m.search.offset, listH)
+	}
+	m = step(t, m, tea.KeyPressMsg{Code: tea.KeyPgUp})
+	if m.search.cursor != 0 || m.search.offset != 0 {
+		t.Fatalf("after pgup: cursor=%d offset=%d", m.search.cursor, m.search.offset)
+	}
+	if m.cursors[panelChanges] != origPanelCursor || m.vp.YOffset() != origMainY {
+		t.Fatalf("paging leaked to background: panelCursor=%d mainY=%d", m.cursors[panelChanges], m.vp.YOffset())
+	}
+
+	// Ordinary letters j/k/q still type into input instead of navigating or quitting.
+	m = step(t, m, key("j"))
+	if !m.search.open || !strings.HasSuffix(m.search.input.Value(), "j") {
+		t.Fatalf("expected j to edit search input, got open=%v value=%q", m.search.open, m.search.input.Value())
+	}
+}
+
+func TestSearchMouseClickRowAndOutside(t *testing.T) {
+	m := makeSearchScrollModel(t, 20)
+	r := m.searchRect()
+	layout := searchLayout(r)
+
+	// Scroll so offset > 0 to verify scrolled row hit-testing.
+	m.search.cursor = layout.listHeight + 2
+	m.clampSearchCursor()
+	if m.search.offset == 0 {
+		t.Fatalf("expected positive offset, got %d", m.search.offset)
+	}
+
+	// Clicking inside input row or footer keeps Search open.
+	m = step(t, m, tea.MouseClickMsg{X: r.x + 3, Y: r.y + 1, Button: tea.MouseLeft})
+	if !m.search.open {
+		t.Fatal("click in search input closed modal")
+	}
+	m = step(t, m, tea.MouseClickMsg{X: r.x + 3, Y: r.y + r.h - 2, Button: tea.MouseLeft})
+	if !m.search.open {
+		t.Fatal("click in search footer closed modal")
+	}
+
+	// Right-click outside modal does not dismiss Search.
+	m = step(t, m, tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseRight})
+	if !m.search.open {
+		t.Fatal("right-click dismissed search")
+	}
+
+	// Left-click the 2nd visible result row (index = offset + 1).
+	wantIdx := m.search.offset + 1
+	wantID := m.search.results[wantIdx].document.id
+	m = step(t, m, tea.MouseClickMsg{X: r.x + 4, Y: layout.listStartRow + 1, Button: tea.MouseLeft})
+	if m.search.open {
+		t.Fatal("clicking result row did not close search")
+	}
+	if m.selected[panelChanges] != wantID || m.focus != panelMain || m.search.highlight == nil {
+		t.Fatalf("clicked row did not open %q: selected=%q focus=%v highlight=%v", wantID, m.selected[panelChanges], m.focus, m.search.highlight)
+	}
+
+	// Reopen Search and left-click outside modal bounds (over main pane) to dismiss without changing state or starting selection.
+	m.openSearch()
+	m.search.busy = false
+	beforeFocus := m.focus
+	beforeSelected := m.selected[panelChanges]
+	m = step(t, m, tea.MouseClickMsg{X: 1, Y: 1, Button: tea.MouseLeft})
+	if m.search.open {
+		t.Fatal("outside click did not dismiss search")
+	}
+	if m.focus != beforeFocus || m.selected[panelChanges] != beforeSelected || m.sel.dragging || m.sel.active {
+		t.Fatalf("outside click mutated state: focus=%v selected=%q sel=%+v", m.focus, m.selected[panelChanges], m.sel)
+	}
+}
+
+func TestSearchCompactFooterResizeAndOverlayExclusivity(t *testing.T) {
+	root := t.TempDir()
+	m := New(Options{Root: root})
+	m = step(t, m, tea.WindowSizeMsg{Width: 120, Height: 30})
+	p := filepath.Join(root, "openspec", "changes", "draft", "proposal.md")
+	m = step(t, m, loadedMsg{snap: &spec.Snapshot{Exists: true, Changes: []spec.Change{{ID: "draft", Dir: filepath.Dir(p), Artifacts: []spec.Artifact{{Rel: "proposal.md", Path: p, Content: "needle"}}}}}})
+
+	// Opening Search closes other overlays and reverts unsaved theme preview.
+	m.openThemesOverlay()
+	m.themeCursor = 1
+	m.previewThemeAtCursor()
+	if m.themeName == DefaultTheme {
+		t.Fatal("expected previewed theme to differ from default")
+	}
+	m.openSearch()
+	if m.showThemes || m.themeName != DefaultTheme {
+		t.Fatalf("openSearch did not close/revert theme picker: showThemes=%v theme=%q", m.showThemes, m.themeName)
+	}
+	m.closeSearch()
+
+	m.openHelpOverlay()
+	m.openSearch()
+	if m.showHelp {
+		t.Fatal("openSearch did not close help overlay")
+	}
+	m.closeSearch()
+
+	m.openSessionsOverlay()
+	m.openSearch()
+	if m.showSessions {
+		t.Fatal("openSearch did not close sessions overlay")
+	}
+
+	// Wide terminal shows full hints including enter/click open.
+	wideFrame := ansi.Strip(m.renderSearch(m.searchRect()))
+	if !strings.Contains(wideFrame, "enter/click open") || !strings.Contains(wideFrame, "esc close") {
+		t.Fatalf("wide footer missing hints:\n%s", wideFrame)
+	}
+
+	// Compact 60x16 shows whole priority hints without mid-token clipping, and tiny heights render safely.
+	m = step(t, m, tea.WindowSizeMsg{Width: 60, Height: 16})
+	compactFrame := ansi.Strip(m.renderSearch(m.searchRect()))
+	if !strings.Contains(compactFrame, "enter open") || !strings.Contains(compactFrame, "esc close") {
+		t.Fatalf("compact footer missing whole hints:\n%s", compactFrame)
+	}
+	for _, h := range []int{3, 4, 5, 6} {
+		out := m.renderSearch(rect{w: 40, h: h})
+		for _, line := range strings.Split(out, "\n") {
+			if cellWidth(line, m.widthMethod) > 40 {
+				t.Fatalf("tiny h=%d exceeded width: %q", h, line)
+			}
+		}
+	}
+
+	// Resize clamps search cursor & offset cleanly.
+	m.search.results = make([]searchResult, 15)
+	m.search.cursor = 14
+	m.search.offset = 10
+	m = step(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	listH := searchLayout(m.searchRect()).listHeight
+	if m.search.offset > len(m.search.results)-listH {
+		t.Fatalf("resize did not clamp offset=%d (listH=%d)", m.search.offset, listH)
 	}
 }

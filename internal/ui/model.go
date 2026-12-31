@@ -278,6 +278,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 		m.clampThemeCursor()
 		m.clampLinkCursor()
 		m.clampHelpOffset()
+		m.clampSearchCursor()
 
 	case tea.BackgroundColorMsg:
 		m.isDark = msg.IsDark()
@@ -408,6 +409,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 			if i := nearestSearchResult(msg.results, previous); i >= 0 {
 				s.search.cursor = i
 			}
+			m.clampSearchCursorFor(s)
 		}
 
 	case diffMsg:

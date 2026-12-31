@@ -5,9 +5,6 @@ import (
 )
 
 func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
-	if m.search.open {
-		return
-	}
 	mouse := msg.Mouse()
 	delta := 0
 	switch mouse.Button {
@@ -16,6 +13,10 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
 	case tea.MouseWheelUp:
 		delta = -1
 	default:
+		return
+	}
+	if m.search.open {
+		m.handleSearchWheel(delta)
 		return
 	}
 	if m.showLinks {
@@ -67,11 +68,12 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
 }
 
 func (m *Model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
-	if m.search.open {
-		return nil
-	}
 	mouse := msg.Mouse()
 	if mouse.Button != tea.MouseLeft {
+		return nil
+	}
+	if m.search.open {
+		m.handleSearchClick(mouse)
 		return nil
 	}
 	if m.showHelp {
@@ -172,7 +174,7 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 }
 
 func (m *Model) handleMotion(msg tea.MouseMotionMsg) {
-	if !m.sel.dragging || m.showHelp || m.showSessions || m.showThemes || m.showLinks || len(m.docLines) == 0 {
+	if !m.sel.dragging || m.search.open || m.showHelp || m.showSessions || m.showThemes || m.showLinks || len(m.docLines) == 0 {
 		return
 	}
 	mouse := msg.Mouse()
