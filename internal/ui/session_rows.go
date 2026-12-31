@@ -71,6 +71,11 @@ func (m Model) renderSessionRow(i, w int) []string {
 	if name == "" || name == "." || name == string(filepath.Separator) {
 		name = s.display
 	}
+	if s.snap != nil && s.snap.Workspace != nil {
+		name += " [workspace]"
+	} else if s.workspaceLink != "" {
+		name += " [link: " + s.workspaceLink + "]"
+	}
 	if branch := s.branchLabel(); branch != "" {
 		name += " [" + branch + "]"
 	}

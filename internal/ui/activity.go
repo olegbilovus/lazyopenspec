@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"sort"
 	"time"
@@ -127,6 +128,12 @@ func (s *sessionState) seedActiveChanges(snap *spec.Snapshot) {
 // recordActivity folds incoming diff events into grouped Activity entries,
 // capturing in-memory file versions and re-linking archived change entries.
 func (s *sessionState) recordActivity(prev, next *spec.Snapshot, events []spec.Event, anchor *activityRowID) bool {
+	baseDir := filepath.Join(s.root, spec.DirName)
+	if next != nil && next.Dir != "" {
+		baseDir = next.Dir
+	} else if prev != nil && prev.Dir != "" {
+		baseDir = prev.Dir
+	}
 	relinked := false
 	for _, e := range events {
 		if e.Kind == spec.EventArchived && e.Item == spec.ItemArchive {
@@ -137,7 +144,7 @@ func (s *sessionState) recordActivity(prev, next *spec.Snapshot, events []spec.E
 					oldKey := s.activity[i].key
 					ev.Item = spec.ItemArchive
 					ev.ID = e.ID
-					s.activity[i].source = activitySourcePath(s.root, *ev)
+					s.activity[i].source = activitySourcePath(baseDir, *ev)
 					if ev.Rel != "" {
 						newKey := activityFileKey(spec.ItemArchive, e.ID, ev.Rel)
 						s.activity[i].key = newKey
@@ -173,7 +180,7 @@ func (s *sessionState) recordActivity(prev, next *spec.Snapshot, events []spec.E
 			fk := activityFileKey(e.Item, e.ID, e.Rel)
 			idx := slices.IndexFunc(s.activity, func(a activityEntry) bool { return a.key == fk })
 			if idx < 0 {
-				entry := activityEntry{key: fk, event: e, source: activitySourcePath(s.root, e)}
+				entry := activityEntry{key: fk, event: e, source: activitySourcePath(baseDir, e)}
 				prevContent, prevMod, hasPrev := snapshotFileContent(prev, e.Item, e.ID, e.Rel)
 				switch {
 				case hasPrev && hasNext && prevContent != nextContent:
@@ -196,7 +203,7 @@ func (s *sessionState) recordActivity(prev, next *spec.Snapshot, events []spec.E
 			} else {
 				entry := s.activity[idx]
 				entry.event = e
-				entry.source = activitySourcePath(s.root, e)
+				entry.source = activitySourcePath(baseDir, e)
 				if hasNext {
 					n := len(entry.versions)
 					if n == 0 {

@@ -11,6 +11,17 @@ import (
 // DirName is the name of the OpenSpec directory at a repository root.
 const DirName = "openspec"
 
+// WorkspaceDirName and WorkspaceViewFile identify an OpenSpec Workspace root.
+const (
+	WorkspaceDirName  = ".openspec-workspace"
+	WorkspaceViewFile = "view.yaml"
+)
+
+func hasWorkspaceView(dir string) bool {
+	fi, err := os.Stat(filepath.Join(dir, WorkspaceDirName, WorkspaceViewFile))
+	return err == nil && fi.Mode().IsRegular()
+}
+
 var archivePrefixRe = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2})-(.+)$`)
 
 // DisplayRoot returns root as reached from start without resolving symlinks
@@ -40,10 +51,12 @@ func ArchiveName(id string) string {
 }
 
 // FindRoot walks up from start looking for a directory that contains
-// openspec/, skipping OS and XDG global app-data/config/cache directories.
-// It returns start itself when no ancestor has one. The result has
-// symlinks resolved so it matches the paths git reports; DisplayRoot gives
-// the same directory as the user would write it.
+// .openspec-workspace/view.yaml (an OpenSpec Workspace) or openspec/, skipping
+// OS and XDG global app-data/config/cache directories. A workspace root wins
+// whenever it is at least as deep as the nearest openspec/. It returns start
+// itself when no ancestor matches. The result has symlinks resolved so it
+// matches the paths git reports; DisplayRoot gives the same directory as the
+// user would write it.
 func FindRoot(start string) (string, error) {
 	abs, err := filepath.Abs(start)
 	if err != nil {
@@ -55,8 +68,11 @@ func FindRoot(start string) (string, error) {
 		abs = real
 	}
 	for dir := abs; ; {
-		if fi, err := os.Stat(filepath.Join(dir, DirName)); err == nil && fi.IsDir() {
-			if !isGlobalAppDataDir(dir) {
+		if !isGlobalAppDataDir(dir) {
+			if hasWorkspaceView(dir) {
+				return dir, nil
+			}
+			if fi, err := os.Stat(filepath.Join(dir, DirName)); err == nil && fi.IsDir() {
 				return dir, nil
 			}
 		}

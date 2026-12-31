@@ -35,34 +35,92 @@ func (m Model) compactDetailMetadata(t target, w int) (string, []headerHit) {
 	return line, hits
 }
 
+func changeHasTab(c spec.Change, rel string) bool {
+	if rel == "" {
+		return false
+	}
+	if c.MetaFile != nil && c.MetaFile.Name == rel {
+		return true
+	}
+	for _, a := range c.Artifacts {
+		if a.Rel == rel {
+			return true
+		}
+	}
+	return false
+}
+
 func (m Model) changeHeaderRow3(c spec.Change, w int) (string, []headerHit) {
 	th := m.theme
-	chip := func(label string, ok bool) string {
-		if ok {
-			return th.addSt.Render("✓ " + label)
-		}
-		return th.subtle.Render("○ " + label)
-	}
 	type chipDef struct {
 		label     string
-		ok        bool
+		state     spec.ArtifactState
+		clickable bool
 		tabKey    string
 		cycleSpec bool
 	}
-	defs := []chipDef{
-		{"proposal", c.Has(spec.KindProposal), "proposal.md", false},
-		{"design", c.Has(spec.KindDesign), "design.md", false},
-		{"specs", c.Has(spec.KindDelta), "", true},
-		{"tasks", c.Has(spec.KindTasks), "tasks.md", false},
+	var defs []chipDef
+	if len(c.ArtifactStatuses) > 0 {
+		defs = make([]chipDef, 0, len(c.ArtifactStatuses))
+		for _, st := range c.ArtifactStatuses {
+			d := chipDef{label: st.ID, state: st.State}
+			if st.State == spec.StateDone {
+				switch {
+				case st.ID == "specs" && c.Has(spec.KindDelta):
+					d.clickable = true
+					d.cycleSpec = true
+				case changeHasTab(c, st.FirstMatch):
+					d.clickable = true
+					d.tabKey = st.FirstMatch
+				}
+			}
+			defs = append(defs, d)
+		}
+	} else {
+		for _, fb := range []struct {
+			label     string
+			ok        bool
+			tabKey    string
+			cycleSpec bool
+		}{
+			{"proposal", c.Has(spec.KindProposal), "proposal.md", false},
+			{"design", c.Has(spec.KindDesign), "design.md", false},
+			{"specs", c.Has(spec.KindDelta), "", true},
+			{"tasks", c.Has(spec.KindTasks), "tasks.md", false},
+		} {
+			st := spec.StateBlocked
+			if fb.ok {
+				st = spec.StateDone
+			} else if fb.label == "proposal" || c.Has(spec.KindProposal) {
+				st = spec.StateReady
+			}
+			defs = append(defs, chipDef{
+				label:     fb.label,
+				state:     st,
+				clickable: fb.ok,
+				tabKey:    fb.tabKey,
+				cycleSpec: fb.cycleSpec,
+			})
+		}
+	}
+	renderChip := func(d chipDef) string {
+		switch d.state {
+		case spec.StateDone:
+			return th.addSt.Render("✓ " + d.label)
+		case spec.StateReady:
+			return th.modSt.Render("○ " + d.label)
+		default:
+			return th.subtle.Render("◌ " + d.label)
+		}
 	}
 
 	prefix, hits := m.conflictChip(targetKey(panelChanges, c.ID), w)
 	var parts []string
 	col := 1 + lipgloss.Width(prefix)
 	for i, d := range defs {
-		rendered := chip(d.label, d.ok)
+		rendered := renderChip(d)
 		pw := lipgloss.Width(rendered)
-		if d.ok && col < w {
+		if d.clickable && col < w {
 			hits = append(hits, headerHit{
 				x0:        col,
 				x1:        min(col+pw, w),
@@ -104,14 +162,27 @@ func (m Model) changeHeader(c spec.Change, w int) []string {
 	} else {
 		right = "edited " + m.ageLabel(c.ModTime)
 	}
-	if c.Schema != "" {
-		right = c.Schema + "  " + right
+	schemaLabel := c.EffectiveSchema
+	if schemaLabel == "" {
+		schemaLabel = c.Schema
 	}
-	line1 := spread(" "+th.bold.Render(c.Name), th.muted.Render(right)+" ", w)
+	if schemaLabel != "" {
+		right = schemaLabel + "  " + right
+	}
+	left1 := " " + th.bold.Render(c.Name)
+	if c.Breaking {
+		left1 += "  " + th.errBold.Render("BREAKING")
+	}
+	if c.Title != "" && !strings.EqualFold(c.Title, c.Name) {
+		left1 += th.muted.Render(" · " + c.Title)
+	}
+	line1 := spread(left1, th.muted.Render(right)+" ", w)
 
 	summary := c.Summary
 	switch {
 	case summary != "":
+	case c.Meta.Goal != "":
+		summary = c.Meta.Goal
 	case c.Has(spec.KindProposal):
 		summary = "(proposal is empty so far)"
 	default:
@@ -125,8 +196,42 @@ func (m Model) changeHeader(c spec.Change, w int) []string {
 	if origin := m.originLabel(c.ID, originAvail); origin != "" {
 		line2 = " " + th.muted.Render(origin+"  ") + th.mutedItalic.Render(summary)
 	}
+	if meta := changeHeaderMeta(c.Meta, w, th); meta != "" {
+		line2 = spread(line2, meta+" ", w)
+	}
 	line3, _ := m.changeHeaderRow3(c, w)
 	return []string{line1, line2, line3}
+}
+
+func changeHeaderMeta(meta spec.ChangeMeta, w int, th theme) string {
+	var parts []string
+	if len(meta.AffectedAreas) > 0 {
+		parts = append(parts, "areas: "+strings.Join(meta.AffectedAreas, ", "))
+	}
+	if meta.Initiative != nil {
+		id := meta.Initiative.ID
+		switch {
+		case meta.Initiative.Store != "" && id != "":
+			id = meta.Initiative.Store + "/" + id
+		case meta.Initiative.Store != "":
+			id = meta.Initiative.Store
+		}
+		if id != "" {
+			parts = append(parts, "initiative: "+id)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	const minSummaryCols = 16
+	full := strings.Join(parts, "  ")
+	if ansi.StringWidth(full)+minSummaryCols+3 <= w {
+		return th.muted.Render(full)
+	}
+	if len(parts) > 1 && ansi.StringWidth(parts[0])+minSummaryCols+3 <= w {
+		return th.muted.Render(parts[0])
+	}
+	return ""
 }
 
 func (m Model) specHeaderRow3(s spec.Spec, w int) (string, []headerHit) {

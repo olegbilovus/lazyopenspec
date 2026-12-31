@@ -834,3 +834,44 @@ func TestConfigUnreadable(t *testing.T) {
 		t.Fatalf("unreadable config: %+v", s.Config)
 	}
 }
+
+func TestLoadChangeMetadataTitleBreakingAndArtifactsParity(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "openspec", "changes", "rich-change", ".openspec.yaml"), md(
+		"schema: spec-driven",
+		"created: 2026-10-13",
+		"goal: Replace legacy auth tokens",
+		"affected_areas: [web, api]",
+		"initiative: { store: core, id: auth-v2 }",
+	))
+	writeFile(t, filepath.Join(root, "openspec", "changes", "rich-change", "proposal.md"), md(
+		"# Change: Replace legacy auth",
+		"",
+		"## Why",
+		"Old tokens lack revocation.",
+		"",
+		"## What Changes",
+		"- **BREAKING** Reject unsigned tokens",
+	))
+
+	s := mustLoad(t, root)
+	c, ok := s.FindChange("rich-change")
+	if !ok {
+		t.Fatal("rich-change not found")
+	}
+	if c.Name != "rich-change" || c.Title != "Replace legacy auth" || !c.Breaking {
+		t.Fatalf("Name=%q Title=%q Breaking=%v", c.Name, c.Title, c.Breaking)
+	}
+	if c.MetaFile == nil || c.MetaFile.Name != ".openspec.yaml" || !strings.Contains(c.MetaFile.Content, "auth-v2") {
+		t.Fatalf("MetaFile = %+v", c.MetaFile)
+	}
+	if c.Meta.Goal != "Replace legacy auth tokens" || !reflect.DeepEqual(c.Meta.AffectedAreas, []string{"web", "api"}) ||
+		c.Meta.Initiative == nil || c.Meta.Initiative.Store != "core" || c.Meta.Initiative.ID != "auth-v2" {
+		t.Fatalf("Meta = %+v", c.Meta)
+	}
+	// Parity: .openspec.yaml must NOT appear in c.Artifacts.
+	if len(c.Artifacts) != 1 || c.Artifacts[0].Rel != "proposal.md" {
+		t.Fatalf("Artifacts = %+v, want only proposal.md", c.Artifacts)
+	}
+}

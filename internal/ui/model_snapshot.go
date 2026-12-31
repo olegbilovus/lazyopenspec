@@ -74,7 +74,11 @@ func (m *Model) applySnapshotFor(s *sessionState, next *spec.Snapshot) []tea.Cmd
 	} else if m.group != "" && s.group == m.group {
 		m.clampAll()
 	}
-	return []tea.Cmd{m.refreshGitFor(s)}
+	cmds := []tea.Cmd{m.refreshGitFor(s)}
+	if next != nil && next.Workspace != nil {
+		cmds = append(cmds, m.reconcileWorkspaceLinks(s, next.Workspace)...)
+	}
+	return cmds
 }
 
 // followEvent moves the selection to the item an event refers to.

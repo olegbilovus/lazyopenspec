@@ -25,6 +25,7 @@ type fileRead struct {
 	change     *Change // nil for a main spec
 	file       *loadedFile
 	config     bool
+	view       bool
 	vanished   bool
 }
 
@@ -32,6 +33,7 @@ type inventoryFiles struct {
 	snapshot *Snapshot
 	previous *Snapshot
 	pending  []fileRead
+	viewFile *Config
 }
 
 func (files *inventoryFiles) collect(path, name string, change *Change) {
@@ -56,6 +58,17 @@ func (files *inventoryFiles) collectConfig(path string) {
 	files.pending = append(files.pending, read)
 }
 
+func (files *inventoryFiles) collectView(path string) {
+	read := fileRead{path: path, name: filepath.Base(path), view: true}
+	if prev := files.previous; prev != nil && prev.fingerprint[path].matches(files.snapshot.fingerprint[path]) {
+		if read.file = prev.files[path]; read.file != nil {
+			files.accept(read)
+			return
+		}
+	}
+	files.pending = append(files.pending, read)
+}
+
 func (files *inventoryFiles) accept(read fileRead) {
 	s := files.snapshot
 	if read.vanished {
@@ -66,12 +79,16 @@ func (files *inventoryFiles) accept(read fileRead) {
 		return
 	}
 	s.files[read.path] = read.file
-	if read.config {
+	switch {
+	case read.config:
 		a := read.file.artifact
 		s.Config = &Config{Path: a.Path, Name: read.name, Content: a.Content, ModTime: a.ModTime}
-	} else if read.change == nil {
+	case read.view:
+		a := read.file.artifact
+		files.viewFile = &Config{Path: a.Path, Name: read.name, Content: a.Content, ModTime: a.ModTime}
+	case read.change == nil:
 		s.Specs = append(s.Specs, read.file.spec)
-	} else {
+	default:
 		read.change.addFile(read.file, read.name)
 	}
 }
@@ -108,7 +125,7 @@ func (l fileLoader) readStride(pending []fileRead, start, stride int) {
 	defer func() { <-l.slots }()
 	for i := start; i < len(pending); i += stride {
 		read := &pending[i]
-		file, err := loadInventoryFile(read.path, read.name, read.change == nil && !read.config)
+		file, err := loadInventoryFile(read.path, read.name, read.change == nil && !read.config && !read.view)
 		read.file = file
 		read.vanished = errors.Is(err, fs.ErrNotExist)
 	}

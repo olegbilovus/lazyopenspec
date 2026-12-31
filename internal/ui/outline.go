@@ -58,7 +58,7 @@ func isMarkdownTab(name string) bool {
 }
 
 func (m Model) mainOutlineOptions(t target, tb tab) (outlineOptions, bool) {
-	if !t.ok || tb.problems || tb.history || tb.deletion {
+	if !t.ok || tb.yaml || tb.problems || tb.history || tb.deletion {
 		return outlineOptions{}, false
 	}
 	if t.panel == panelSpecs && t.spec.ID == spec.ConfigID {

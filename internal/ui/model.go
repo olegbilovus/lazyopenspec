@@ -237,6 +237,9 @@ func (m *Model) refreshGitFor(s *sessionState) tea.Cmd {
 	id := s.id
 	root := s.root
 	dir := filepath.Join(root, spec.DirName)
+	if s.snap != nil && s.snap.Dir != "" {
+		dir = s.snap.Dir
+	}
 	discover := m.discoversWorktrees(s)
 	return func() tea.Msg {
 		status, worktrees := gitx.ReadRepository(root, dir, discover)

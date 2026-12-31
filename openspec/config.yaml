@@ -35,7 +35,8 @@ operations:
       - If display scaling causes the ttyd canvas to render at the wrong size, try `-t rendererType=dom` when launching ttyd.
       - For color checks, scope `TERM=xterm-256color` and `COLORTERM=truecolor` to the `ttyd` launch and omit inherited `NO_COLOR` from that process environment.
       - When a terminal UI change is completed and `ttyd` with Playwright MCP is available, capture verification screenshots at 1280 × 720 showcasing the changed UI, present them to the user after apply completes, and keep them ready to attach to the PR description (without committing binary PNGs to git) for review.
+      - Never expose the local OS username, home directory, or personal/full filesystem paths in verification screenshots (stage screenshot fixtures under a neutral username-free path such as `/tmp/demo` on Unix or a temporary `subst` drive on Windows, and visually check every captured screenshot for PII before presenting it or attaching it to a PR).
   archive:
     guidance:
-      - When opening a PR for a terminal UI change where `ttyd` and Playwright MCP are available, attach the 1280 × 720 verification screenshots to the PR description (for example via `gh pr create --attach`, without committing binary PNGs to git) so reviewers can inspect the rendered UI.
+      - When opening a PR for a terminal UI change where `ttyd` and Playwright MCP are available, attach the 1280 × 720 verification screenshots to the PR description (for example via `gh pr create --attach`, without committing binary PNGs to git) so reviewers can inspect the rendered UI. Never attach screenshots that expose a local OS username or personal filesystem path.
 skillsScope: project

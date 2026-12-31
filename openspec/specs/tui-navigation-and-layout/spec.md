@@ -20,11 +20,20 @@ The viewer SHALL show `[1] Changes`, `[2] Specs`, `[3] Archive`, `[4] Activity`,
 - **THEN** the main pane scrolls down by half a page while focus remains on the Changes panel
 
 ### Requirement: Change list indicators and sorting
-Each row in the Changes and Archive lists SHALL display `PDST` presence indicators (for proposal, design, spec deltas, and tasks), task progress counts (and a compact progress bar when width permits), and archive dates (`MM-DD`) on archived rows. Pressing `s` SHALL toggle Changes sorting between lexicographical name order and most-recently-edited order while keeping the currently selected change selected and indicating `(recent)` in the Changes panel title.
+Each row in Changes and Archive SHALL display schema-derived artifact presence initials (such as `PDST` for `spec-driven`, distinguishing `done`, `ready`, and `blocked` states), a compact bold red `BRK` badge left of the initials when marked `**BREAKING**`, task progress counts (and a compact bar when width permits), and archive dates (`MM-DD`) on archived rows. Pressing `s` SHALL toggle Changes sorting between name and recent order while keeping selection and showing `(recent)`.
 
 #### Scenario: Toggling sort order preserves selection
 - **WHEN** a change is selected in the Changes panel and the user presses `s`
 - **THEN** the Changes list re-sorts by most recent modification time, the title shows `[1] Changes (recent)`, and the same change remains selected
+
+#### Scenario: Breaking badge preserves right-column indicator alignment
+- **WHEN** one change in the Changes panel contains `**BREAKING**` under `## What Changes` and another does not
+- **THEN** the breaking change row displays a bold red `BRK` badge to the left of `PDST`
+- **AND** the `PDST` columns stay aligned across both rows
+
+#### Scenario: Custom schema artifact initials on list rows
+- **WHEN** a change uses a custom project schema defining artifacts `rfc`, `design`, and `tasks`
+- **THEN** its row displays `RDT` with distinct styling for `done`, `ready`, and `blocked` artifacts
 
 ### Requirement: Responsive panel layout and zoom
 Portrait mode SHALL stack navigation above the full-width main pane, using about one third of the body height for navigation. `--portrait auto` SHALL stack at 84 columns or fewer and place panes side by side above 84. The viewer SHALL honor `--portrait always` and `--portrait never`. `v` SHALL cycle pinned portrait, pinned landscape, and Auto, flipping on the first press from Auto and showing a brief footer notice. `z` SHALL toggle main pane zoom.
@@ -154,3 +163,11 @@ When OLED pure-black background mode is enabled via `--oled-black`, `LAZYOPENSPE
 #### Scenario: Theme Picker displays OLED status and fits narrow terminals
 - **WHEN** the user opens the Theme Picker in either a wide terminal or a 60×16 terminal
 - **THEN** the Theme Picker advertises the `b` OLED pure-black toggle and indicates when OLED black is active without overflowing or truncating footer hints mid-token
+
+### Requirement: Workspace status header indicator and Help legend
+When the active session is an OpenSpec Workspace, the top status header SHALL indicate workspace mode (using the workspace name when present and space permits), and the `?` Help legend SHALL document the `BRK` breaking marker and `✓` / `○` / `◌` artifact readiness states.
+
+#### Scenario: Viewing an OpenSpec Workspace displays workspace status
+- **WHEN** the active session is an OpenSpec Workspace named `platform`
+- **THEN** the status header indicates workspace `platform` when space permits
+- **AND** opening `?` Help describes `BRK` and the `✓` done, `○` ready, and `◌` blocked artifact chips

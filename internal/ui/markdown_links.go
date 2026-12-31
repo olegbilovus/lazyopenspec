@@ -238,6 +238,11 @@ func (m Model) resolveOpenSpecTarget(absPath string) (openSpecTarget, bool) {
 					}
 				}
 			}
+			if c.MetaFile != nil && canonicalPathKey(c.MetaFile.Path) == want {
+				if id := m.viewID(itemOrigin{session: s.id, native: c.ID, panel: panelChanges}); id != "" && raw.indexOf(panelChanges, id) >= 0 {
+					return openSpecTarget{panel: panelChanges, itemID: id, tabKey: c.MetaFile.Name, kindTag: "change"}, true
+				}
+			}
 		}
 	}
 
@@ -248,6 +253,11 @@ func (m Model) resolveOpenSpecTarget(absPath string) (openSpecTarget, bool) {
 					if raw.indexOf(panelArchive, c.ID) >= 0 {
 						return openSpecTarget{panel: panelArchive, itemID: c.ID, tabKey: a.Rel, kindTag: "archive"}, true
 					}
+				}
+			}
+			if c.MetaFile != nil && canonicalPathKey(c.MetaFile.Path) == want {
+				if raw.indexOf(panelArchive, c.ID) >= 0 {
+					return openSpecTarget{panel: panelArchive, itemID: c.ID, tabKey: c.MetaFile.Name, kindTag: "archive"}, true
 				}
 			}
 		}
