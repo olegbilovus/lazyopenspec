@@ -26,9 +26,29 @@ func Scan(dir string) Fingerprint {
 	return fp
 }
 
+// ScanWorkspace stats only the OpenSpec workspace paths under root
+// (.openspec-workspace/view.yaml, config.yaml/.yml, changes/, specs/, schemas/)
+// without walking unrelated sibling directories.
+func ScanWorkspace(root string) Fingerprint {
+	fp, _ := scanWorkspaceInventory(root)
+	return fp
+}
+
 func scanInventory(dir string) (Fingerprint, error) {
+	return scanInventoryWith(func(visit func([]byte, stamp)) error {
+		return walkInventory(dir, visit)
+	})
+}
+
+func scanWorkspaceInventory(root string) (Fingerprint, error) {
+	return scanInventoryWith(func(visit func([]byte, stamp)) error {
+		return walkWorkspaceInventory(root, visit)
+	})
+}
+
+func scanInventoryWith(walk func(func([]byte, stamp)) error) (Fingerprint, error) {
 	fp := Fingerprint{}
-	err := walkInventory(dir, func(path []byte, entry stamp) {
+	err := walk(func(path []byte, entry stamp) {
 		key := string(path)
 		if old, ok := fp[key]; ok {
 			entry.slot = old.slot
@@ -55,6 +75,55 @@ func walkInventory(dir string, visit func([]byte, stamp)) error {
 	}
 	scan := inventoryWalk{filepath.Join(dir, "changes"), filepath.Join(dir, "changes", "archive"), visit}
 	return scan.directory([]byte(dir), true)
+}
+
+func walkWorkspaceInventory(root string, visit func([]byte, stamp)) error {
+	root = filepath.Clean(root)
+	info, err := os.Stat(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		visit([]byte(root), fileStamp(info))
+		return nil
+	}
+	visit([]byte(root), stamp{mode: fs.ModeDir})
+
+	for _, p := range []string{
+		filepath.Join(root, WorkspaceDirName, WorkspaceViewFile),
+		filepath.Join(root, "config.yaml"),
+		filepath.Join(root, "config.yml"),
+	} {
+		if fi, err := os.Lstat(p); err == nil {
+			visit([]byte(p), fileStamp(fi))
+		}
+	}
+
+	changesDir := filepath.Join(root, "changes")
+	scan := inventoryWalk{changesDir, filepath.Join(changesDir, "archive"), visit}
+	for _, sub := range []string{changesDir, filepath.Join(root, "specs"), filepath.Join(root, "schemas")} {
+		fi, err := os.Lstat(sub)
+		if err != nil {
+			continue
+		}
+		if fi.IsDir() {
+			_ = scan.directory([]byte(sub), false)
+			continue
+		}
+		if fi.Mode()&fs.ModeSymlink != 0 && sub == changesDir {
+			if target, err := os.Stat(sub); err == nil {
+				if target.IsDir() {
+					_ = scan.directory([]byte(sub), false)
+				} else {
+					visit([]byte(sub), fileStamp(target))
+				}
+			}
+		}
+	}
+	return nil
 }
 
 type inventoryWalk struct {
@@ -146,10 +215,22 @@ func (s *Snapshot) WatchedFilesChanged(paths []string) bool {
 // scanChanges compares metadata during the walk. It materializes an inventory
 // only for a changed tree, using a bitmap to distinguish removals from edits.
 func scanChanges(dir string, previous Fingerprint, slots int) (Fingerprint, []string, error) {
+	return scanChangesWith(func(visit func([]byte, stamp)) error {
+		return walkInventory(dir, visit)
+	}, previous, slots)
+}
+
+func scanWorkspaceChanges(root string, previous Fingerprint, slots int) (Fingerprint, []string, error) {
+	return scanChangesWith(func(visit func([]byte, stamp)) error {
+		return walkWorkspaceInventory(root, visit)
+	}, previous, slots)
+}
+
+func scanChangesWith(walk func(func([]byte, stamp)) error, previous Fingerprint, slots int) (Fingerprint, []string, error) {
 	visited := make([]uint64, (slots+63)/64)
 	seen := 0
 	updates := Fingerprint{}
-	err := walkInventory(dir, func(path []byte, entry stamp) {
+	err := walk(func(path []byte, entry stamp) {
 		if old, ok := previous[string(path)]; ok {
 			word, bit := old.slot/64, uint64(1)<<(old.slot%64)
 			if visited[word]&bit == 0 {

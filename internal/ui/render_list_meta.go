@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -13,19 +15,43 @@ import (
 	"github.com/olegbilovus/lazyopenspec/internal/spec"
 )
 
-// changeRowRight is the "PDST ▰▰▱ 3/5" block on a change row.
+func firstUpperInitial(id string) string {
+	r, _ := utf8.DecodeRuneInString(id)
+	if r == utf8.RuneError {
+		return "?"
+	}
+	return string(unicode.ToUpper(r))
+}
+
+// changeRowRight is the "[BRK ]PDST ▰▰▱ 3/5" block on a change row.
 func (m Model) changeRowRight(c spec.Change, w int) segments {
 	th := m.theme
 	var segs segments
-	for _, k := range []struct {
-		kind   spec.ArtifactKind
-		letter string
-	}{{spec.KindProposal, "P"}, {spec.KindDesign, "D"}, {spec.KindDelta, "S"}, {spec.KindTasks, "T"}} {
-		st := th.subtle
-		if c.Has(k.kind) {
-			st = th.title
+	if c.Breaking {
+		segs = append(segs, segment{th.errBold, "BRK "})
+	}
+	if len(c.ArtifactStatuses) > 0 {
+		for _, status := range c.ArtifactStatuses {
+			st := th.subtle
+			switch status.State {
+			case spec.StateDone:
+				st = th.title
+			case spec.StateReady:
+				st = th.modSt
+			}
+			segs = append(segs, segment{st, firstUpperInitial(status.ID)})
 		}
-		segs = append(segs, segment{st, k.letter})
+	} else {
+		for _, k := range []struct {
+			kind   spec.ArtifactKind
+			letter string
+		}{{spec.KindProposal, "P"}, {spec.KindDesign, "D"}, {spec.KindDelta, "S"}, {spec.KindTasks, "T"}} {
+			st := th.subtle
+			if c.Has(k.kind) {
+				st = th.title
+			}
+			segs = append(segs, segment{st, k.letter})
+		}
 	}
 	if w >= 36 {
 		segs = append(segs, segment{lipgloss.NewStyle(), " "})

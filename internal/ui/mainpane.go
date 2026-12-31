@@ -40,6 +40,7 @@ type tab struct {
 	mod     time.Time
 	content string
 
+	yaml     bool
 	problems bool
 	history  bool
 	deletion bool
@@ -90,9 +91,19 @@ func (m Model) tabsFor(t target) []tab {
 			tabs = append(tabs, m.historyTab(hs))
 		}
 	} else {
-		tabs = make([]tab, 0, len(t.change.Artifacts)+1)
+		tabs = make([]tab, 0, len(t.change.Artifacts)+2)
 		for _, a := range t.change.Artifacts {
 			tabs = append(tabs, tab{key: a.Rel, label: a.Label(), path: a.Path, mod: a.ModTime, content: a.Content})
+		}
+		if mf := t.change.MetaFile; mf != nil {
+			tabs = append(tabs, tab{
+				key:     mf.Name,
+				label:   mf.Name,
+				path:    mf.Path,
+				mod:     mf.ModTime,
+				content: mf.Content,
+				yaml:    true,
+			})
 		}
 	}
 	if t.key() == m.conflictTabFor {
@@ -361,7 +372,7 @@ func (m *Model) syncMain() tea.Cmd {
 		default:
 			content, rows, selectable, cmd = m.diffContent(tb, dirty, w)
 		}
-	case t.panel == panelSpecs && t.spec.ID == spec.ConfigID:
+	case tb.yaml || (t.panel == panelSpecs && t.spec.ID == spec.ConfigID):
 		content, rows = renderYAML(tb.content, w, m.theme)
 		selectable = true
 	default:
@@ -452,15 +463,20 @@ func (m *Model) resetMainViewport(contentKey, viewKey, rawContent string, w, h i
 	m.vp.SetHeight(h)
 }
 
-func activitySourcePath(root string, e spec.Event) string {
-	base := filepath.Join(root, spec.DirName)
+func activitySourcePath(baseDir string, e spec.Event) string {
 	switch e.Item {
 	case spec.ItemChange:
-		return filepath.Join(base, "changes", e.ID, filepath.FromSlash(e.Rel))
+		return filepath.Join(baseDir, "changes", e.ID, filepath.FromSlash(e.Rel))
 	case spec.ItemArchive:
-		return filepath.Join(base, "changes", "archive", e.ID, filepath.FromSlash(e.Rel))
+		return filepath.Join(baseDir, "changes", "archive", e.ID, filepath.FromSlash(e.Rel))
 	case spec.ItemSpec:
-		return filepath.Join(base, "specs", e.ID, "spec.md")
+		if e.ID == spec.ConfigID {
+			if e.Rel == spec.WorkspaceViewFile {
+				return filepath.Join(baseDir, spec.WorkspaceDirName, e.Rel)
+			}
+			return filepath.Join(baseDir, filepath.FromSlash(e.Rel))
+		}
+		return filepath.Join(baseDir, "specs", e.ID, "spec.md")
 	}
 	return ""
 }

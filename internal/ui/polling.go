@@ -129,9 +129,12 @@ func (m Model) focusedProbe() fileProbe {
 		return m.fileSession(path).probeFiles([]string{path})
 	}
 	owner := m.fileSession(t.change.Dir)
-	paths := make([]string, 0, min(focusedProbeLimit, len(t.change.Artifacts)))
+	paths := make([]string, 0, min(focusedProbeLimit, len(t.change.Artifacts)+1))
+	if t.change.MetaFile != nil && want == t.change.MetaFile.Name {
+		paths = append(paths, t.change.MetaFile.Path)
+	}
 	for _, a := range t.change.Artifacts {
-		if a.Rel == want {
+		if a.Rel == want && len(paths) < focusedProbeLimit {
 			paths = append(paths, a.Path)
 			break
 		}

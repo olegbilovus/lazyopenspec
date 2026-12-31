@@ -11,8 +11,11 @@ import (
 type loadedFile struct {
 	spec     Spec
 	artifact Artifact
-	schema   string
+	meta     ChangeMeta
+	metaFile *Config
+	title    string
 	summary  string
+	breaking bool
 	tasks    TaskStats
 	delta    DeltaStats
 }
@@ -30,8 +33,26 @@ func Refresh(root string, previous *Snapshot) (*Snapshot, error) {
 }
 
 func (l fileLoader) refresh(root string, previous *Snapshot) (*Snapshot, error) {
+	if hasWorkspaceView(root) {
+		dir := filepath.Clean(root)
+		if previous != nil && previous.Root == root && previous.Workspace != nil && previous.fingerprint != nil {
+			fp, changed, err := scanWorkspaceChanges(dir, previous.fingerprint, previous.fingerprintSlots)
+			if err != nil {
+				return nil, err
+			}
+			if fp == nil {
+				return previous, nil
+			}
+			return l.snapshotFromInventoryWithMode(root, dir, true, fp, previous, changed)
+		}
+		fp, err := scanWorkspaceInventory(dir)
+		if err != nil {
+			return nil, err
+		}
+		return l.snapshotFromInventoryWithMode(root, dir, true, fp, nil, nil)
+	}
 	dir := filepath.Join(root, DirName)
-	if previous != nil && previous.Root == root && previous.fingerprint != nil {
+	if previous != nil && previous.Root == root && previous.Workspace == nil && previous.fingerprint != nil {
 		fp, changed, err := scanChanges(dir, previous.fingerprint, previous.fingerprintSlots)
 		if err != nil {
 			return nil, err
@@ -39,16 +60,20 @@ func (l fileLoader) refresh(root string, previous *Snapshot) (*Snapshot, error) 
 		if fp == nil {
 			return previous, nil
 		}
-		return l.snapshotFromInventory(root, dir, fp, previous, changed)
+		return l.snapshotFromInventoryWithMode(root, dir, false, fp, previous, changed)
 	}
 	fp, err := scanInventory(dir)
 	if err != nil {
 		return nil, err
 	}
-	return l.snapshotFromInventory(root, dir, fp, nil, nil)
+	return l.snapshotFromInventoryWithMode(root, dir, false, fp, nil, nil)
 }
 
 func (l fileLoader) snapshotFromInventory(root, dir string, fp Fingerprint, prev *Snapshot, changed []string) (*Snapshot, error) {
+	return l.snapshotFromInventoryWithMode(root, dir, false, fp, prev, changed)
+}
+
+func (l fileLoader) snapshotFromInventoryWithMode(root, dir string, workspace bool, fp Fingerprint, prev *Snapshot, changed []string) (*Snapshot, error) {
 	// The slot count includes any files later removed from the inventory after
 	// they disappear during loading. Their slots stay unused until the next scan.
 	s := &Snapshot{Root: root, Dir: dir, fingerprint: fp, fingerprintSlots: len(fp)}
@@ -63,16 +88,32 @@ func (l fileLoader) snapshotFromInventory(root, dir string, fp Fingerprint, prev
 	config := configPath(dir, fp)
 	s.files = make(map[string]*loadedFile)
 	prefix := dir + string(filepath.Separator)
-	clean := unchangedChanges(prev, prefix, changed)
+	var clean map[string]Change
+	if schemaInvalidated(prefix, changed) {
+		clean = make(map[string]Change)
+	} else {
+		clean = unchangedChanges(prev, prefix, changed)
+	}
 	updated := make(map[string]*Change)
+	changeFiles := make(map[string][]string)
 	files := inventoryFiles{snapshot: s, previous: prev}
 	if config != "" {
 		files.collectConfig(config)
+	}
+	var viewPath string
+	if workspace {
+		viewPath = filepath.Join(dir, WorkspaceDirName, WorkspaceViewFile)
+		if vEntry, ok := fp[viewPath]; ok && vEntry.mode.IsRegular() {
+			files.collectView(viewPath)
+		}
 	}
 	for path, entry := range fp {
 		rel := filepath.ToSlash(strings.TrimPrefix(path, prefix))
 		group, artifact := changeLocation(rel)
 		if group != "" {
+			if artifact != "" && entry.mode.IsRegular() {
+				changeFiles[group] = append(changeFiles[group], artifact)
+			}
 			files.collectChange(clean, updated, group, artifact, path, entry)
 		} else if entry.mode.IsRegular() && strings.HasPrefix(rel, "specs/") && filepath.Base(path) == "spec.md" {
 			id := strings.TrimSuffix(strings.TrimPrefix(rel, "specs/"), "/spec.md")
@@ -86,9 +127,44 @@ func (l fileLoader) snapshotFromInventory(root, dir string, fp Fingerprint, prev
 	for _, file := range files.pending {
 		files.accept(file)
 	}
-	s.finishChanges(clean, updated)
+	if workspace {
+		ws := &WorkspaceInfo{ViewPath: viewPath}
+		if files.viewFile != nil {
+			view := ParseWorkspaceView(files.viewFile.Content)
+			ws.Name = view.Name
+			for _, lk := range view.Links {
+				p := filepath.FromSlash(lk.Path)
+				if !filepath.IsAbs(p) {
+					p = filepath.Join(root, p)
+				}
+				ws.Links = append(ws.Links, WorkspaceLink{
+					Name: lk.Name,
+					Path: filepath.Clean(p),
+				})
+			}
+			if s.Config == nil {
+				s.Config = files.viewFile
+			}
+		}
+		s.Workspace = ws
+	}
+	configSchema := ""
+	if s.Config != nil && s.Config.Name != WorkspaceViewFile {
+		configSchema = ParseConfigSchema(s.Config.Content)
+	}
+	s.finishChanges(clean, updated, dir, configSchema, workspace, changeFiles)
 	s.Problems = validateSnapshot(s, prev)
 	return s, nil
+}
+
+func schemaInvalidated(prefix string, changed []string) bool {
+	for _, path := range changed {
+		rel := filepath.ToSlash(strings.TrimPrefix(path, prefix))
+		if rel == "config.yaml" || rel == "config.yml" || rel == "schemas" || strings.HasPrefix(rel, "schemas/") {
+			return true
+		}
+	}
+	return false
 }
 
 func configPath(dir string, fp Fingerprint) string {
@@ -204,14 +280,17 @@ func loadInventoryFile(path, name string, mainSpec bool) (*loadedFile, error) {
 	file := &loadedFile{artifact: Artifact{Kind: classify(name), Rel: name, Path: path, ModTime: mod, Content: content}}
 	switch file.artifact.Kind {
 	case KindProposal:
+		file.title = ParseProposalTitle(content)
 		file.summary = ParseSummary(content)
+		file.breaking = ParseProposalBreaking(content)
 	case KindTasks:
 		file.tasks = ParseTasks(content)
 	case KindDelta:
 		file.delta = ParseDelta(content)
 	case KindOther:
 		if name == ".openspec.yaml" {
-			file.schema = ParseSchema(content)
+			file.meta = ParseChangeMeta(content)
+			file.metaFile = &Config{Path: path, Name: ".openspec.yaml", Content: content, ModTime: mod}
 		}
 	}
 	return file, nil
@@ -222,13 +301,17 @@ func (c *Change) addFile(file *loadedFile, rel string) {
 		c.ModTime = file.artifact.ModTime
 	}
 	if rel == ".openspec.yaml" {
-		c.Schema = file.schema
+		c.Meta = file.meta
+		c.Schema = file.meta.Schema
+		c.MetaFile = file.metaFile
 		return
 	}
 	c.Artifacts = append(c.Artifacts, file.artifact)
 	switch file.artifact.Kind {
 	case KindProposal:
+		c.Title = file.title
 		c.Summary = file.summary
+		c.Breaking = file.breaking
 	case KindTasks:
 		c.Tasks = file.tasks
 	case KindDelta:
@@ -236,7 +319,8 @@ func (c *Change) addFile(file *loadedFile, rel string) {
 	}
 }
 
-func (s *Snapshot) finishChanges(clean map[string]Change, updated map[string]*Change) {
+func (s *Snapshot) finishChanges(clean map[string]Change, updated map[string]*Change, dir, configSchema string, workspace bool, changeFiles map[string][]string) {
+	resolver := newSchemaResolver(dir)
 	for group, c := range updated {
 		sort.Slice(c.Artifacts, func(i, j int) bool {
 			a, b := c.Artifacts[i], c.Artifacts[j]
@@ -245,6 +329,9 @@ func (s *Snapshot) finishChanges(clean map[string]Change, updated map[string]*Ch
 			}
 			return a.Rel < b.Rel
 		})
+		c.EffectiveSchema = effectiveSchemaName(c.Meta.Schema, configSchema, workspace)
+		schema := resolver.resolve(c.EffectiveSchema)
+		c.ArtifactStatuses = computeArtifactStatuses(schema, changeFiles[group])
 		clean[group] = *c
 	}
 	for _, c := range clean {

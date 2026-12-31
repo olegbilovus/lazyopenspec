@@ -53,7 +53,15 @@ func (m Model) renderHeaderWithPill() (string, int, int) {
 	pathIndex := len(left)
 	left = append(left, "")
 
-	var worktreeSeg, branchSeg, compactBranchSeg, statsSeg, shortStatsSeg string
+	var workspaceSeg, shortWorkspaceSeg, worktreeSeg, branchSeg, compactBranchSeg, statsSeg, shortStatsSeg string
+	if snapshot != nil && snapshot.Workspace != nil {
+		if snapshot.Workspace.Name != "" {
+			workspaceSeg = th.renSt.Render("workspace: " + snapshot.Workspace.Name)
+			shortWorkspaceSeg = th.renSt.Render("workspace")
+		} else {
+			workspaceSeg = th.renSt.Render("workspace")
+		}
+	}
 	if m.repositoryView != nil {
 		worktreeSeg = th.muted.Render(plural(m.repositoryView.count, "worktree"))
 	}
@@ -110,15 +118,18 @@ func (m Model) renderHeaderWithPill() (string, int, int) {
 	}
 
 	candidates := [][]string{
-		nonEmpty(worktreeSeg, branchSeg, statsSeg),
+		nonEmpty(workspaceSeg, worktreeSeg, branchSeg, statsSeg),
 	}
 	if shortStatsSeg != "" {
-		candidates = append(candidates, nonEmpty(worktreeSeg, branchSeg, shortStatsSeg))
+		candidates = append(candidates, nonEmpty(workspaceSeg, worktreeSeg, branchSeg, shortStatsSeg))
 	}
 	if statsSeg != "" {
-		candidates = append(candidates, nonEmpty(worktreeSeg, branchSeg))
+		candidates = append(candidates, nonEmpty(workspaceSeg, worktreeSeg, branchSeg))
 	}
-	if worktreeSeg != "" {
+	if shortWorkspaceSeg != "" {
+		candidates = append(candidates, nonEmpty(shortWorkspaceSeg, worktreeSeg, branchSeg))
+	}
+	if workspaceSeg != "" || worktreeSeg != "" {
 		candidates = append(candidates, nonEmpty(branchSeg))
 	}
 	if branchSeg != "" {
@@ -137,9 +148,13 @@ func (m Model) renderHeaderWithPill() (string, int, int) {
 		}
 	}
 
-	compactOptional := nonEmpty(compactBranchSeg, worktreeSeg, shortStatsSeg)
+	compactWS := workspaceSeg
+	if shortWorkspaceSeg != "" {
+		compactWS = shortWorkspaceSeg
+	}
+	compactOptional := nonEmpty(compactWS, compactBranchSeg, worktreeSeg, shortStatsSeg)
 	if shortStatsSeg == "" {
-		compactOptional = nonEmpty(compactBranchSeg, worktreeSeg, statsSeg)
+		compactOptional = nonEmpty(compactWS, compactBranchSeg, worktreeSeg, statsSeg)
 	}
 	return m.renderCompactStatus(compactPath(tilded, 0), pill, errors, compactOptional, right)
 }

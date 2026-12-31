@@ -36,12 +36,13 @@ type SessionTarget struct {
 // Model embeds the active *sessionState so existing field accesses continue to
 // target the currently viewed repository seamlessly.
 type sessionState struct {
-	id         int
-	root       string
-	display    string
-	group      string
-	worktree   gitx.Worktree
-	discovered bool
+	id            int
+	root          string
+	display       string
+	group         string
+	worktree      gitx.Worktree
+	workspaceLink string
+	discovered    bool
 
 	focus          panelID
 	lastList       panelID // list panel driving the main pane
@@ -324,6 +325,59 @@ func (m *Model) addSessionPath(raw string) (tea.Cmd, error) {
 	m.switchSession(len(m.sessions) - 1)
 	m.closeSessionsOverlay()
 	return tea.Batch(m.loadCmd(s, false), m.refreshGitFor(s)), nil
+}
+
+// reconcileWorkspaceLinks registers existing linked repositories declared in a
+// workspace's .openspec-workspace/view.yaml as independent sessions in x,
+// deduplicating by resolved root and respecting manual d dismissal.
+func (m *Model) reconcileWorkspaceLinks(source *sessionState, ws *spec.WorkspaceInfo) []tea.Cmd {
+	if ws == nil || len(ws.Links) == 0 {
+		return nil
+	}
+	var cmds []tea.Cmd
+	for _, lk := range ws.Links {
+		if lk.Path == "" {
+			continue
+		}
+		fi, err := os.Stat(lk.Path)
+		if err != nil || !fi.IsDir() {
+			continue
+		}
+		root, err := spec.FindRoot(lk.Path)
+		if err != nil {
+			continue
+		}
+		key := normRootKey(root)
+		if m.closedWorktrees[key] {
+			continue
+		}
+		exists := false
+		for _, other := range m.sessions {
+			if normRootKey(other.root) == key {
+				if other != source && other.workspaceLink == "" {
+					other.workspaceLink = lk.Name
+				}
+				exists = true
+				break
+			}
+		}
+		if exists {
+			continue
+		}
+		m.nextSessionID++
+		ns := newSessionState(m.nextSessionID, SessionTarget{
+			Root:    root,
+			Display: spec.DisplayRoot(lk.Path, root),
+		}, m.opts.Follow, m.now)
+		ns.workspaceLink = lk.Name
+		ns.discovered = true
+		m.sessions = append(m.sessions, ns)
+		cmds = append(cmds, m.loadCmd(ns, false), m.refreshGitFor(ns))
+	}
+	if len(cmds) > 0 {
+		m.clampSessionCursor()
+	}
+	return cmds
 }
 
 func (m Model) sessionModalRect() rect {

@@ -153,12 +153,15 @@ func combineWorktrees(active *sessionState, members []*sessionState, inherited [
 		files: make(map[string]*sessionState), count: len(members),
 	}
 	if active.snap != nil {
-		v.snap.Root, v.snap.Dir, v.snap.Config = active.snap.Root, active.snap.Dir, active.snap.Config
+		v.snap.Root, v.snap.Dir, v.snap.Config, v.snap.Workspace = active.snap.Root, active.snap.Dir, active.snap.Config, active.snap.Workspace
 		v.snap.Archive = active.snap.Archive
 		for _, c := range active.snap.Archive {
 			v.files[c.Dir] = active
 			for _, a := range c.Artifacts {
 				v.files[a.Path] = active
+			}
+			if c.MetaFile != nil {
+				v.files[c.MetaFile.Path] = active
 			}
 		}
 	}
@@ -247,6 +250,9 @@ func (v *repositoryView) addChanges(s *sessionState, aliases map[itemOrigin]item
 		v.files[c.Dir] = s
 		for _, a := range c.Artifacts {
 			v.files[a.Path] = s
+		}
+		if c.MetaFile != nil {
+			v.files[c.MetaFile.Path] = s
 		}
 	}
 }

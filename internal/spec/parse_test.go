@@ -370,3 +370,51 @@ func TestParseSchemaStripsInlineComment(t *testing.T) {
 		t.Errorf("ParseSchema() = %q, want %q", got, "spec-driven")
 	}
 }
+
+func TestParseProposalTitle(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"empty", "", ""},
+		{"no H1", md("## Why", "Reason."), ""},
+		{"Change prefix", md("# Change: Full-text task search", "", "## Why", "Reason."), "Full-text task search"},
+		{"case-insensitive change prefix", md("# change:   Lowercase Title  "), "Lowercase Title"},
+		{"plain H1", md("# Add OAuth support", "## Why"), "Add OAuth support"},
+		{"ignores H1 inside fence", md("```markdown", "# Change: Fake", "```", "# Change: Real"), "Real"},
+		{"first H1 wins", md("# First", "# Second"), "First"},
+		{"CRLF", "# Change: CRLF Title\r\n## Why\r\n", "CRLF Title"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ParseProposalTitle(tt.src); got != tt.want {
+				t.Errorf("ParseProposalTitle() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseProposalBreaking(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want bool
+	}{
+		{"empty", "", false},
+		{"no breaking marker", md("## Why", "Reason.", "## What Changes", "- Add feature"), false},
+		{"breaking bullet under What Changes", md("## Why", "x", "## What Changes", "- **BREAKING** Remove v1 API"), true},
+		{"case-insensitive heading and marker", md("### what changes", "- **breaking**: drop field"), true},
+		{"subheading inside What Changes still matches", md("## What Changes", "### API", "- **BREAKING** Change response"), true},
+		{"breaking outside What Changes ignored", md("## Why", "**BREAKING** motivation", "## What Changes", "- Safe", "## Impact", "- **BREAKING** impact"), false},
+		{"breaking inside fenced code ignored", md("## What Changes", "```md", "- **BREAKING** example", "```", "- Safe"), false},
+		{"CRLF", "## What Changes\r\n- **BREAKING** Drop old endpoint\r\n", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ParseProposalBreaking(tt.src); got != tt.want {
+				t.Errorf("ParseProposalBreaking() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

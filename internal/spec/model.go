@@ -85,17 +85,23 @@ func (d DeltaStats) add(o DeltaStats) DeltaStats {
 
 // Change is an active or archived change directory.
 type Change struct {
-	ID         string // directory name
-	Dir        string
-	Archived   bool
-	ArchivedOn string // YYYY-MM-DD prefix for archived changes
-	Name       string // ID without the archive date prefix
-	Schema     string // from .openspec.yaml, if present
-	Summary    string // first prose line under "## Why" in proposal.md
-	Artifacts  []Artifact
-	Tasks      TaskStats
-	Deltas     DeltaStats
-	ModTime    time.Time // newest artifact mtime
+	ID               string // directory name
+	Dir              string
+	Archived         bool
+	ArchivedOn       string // YYYY-MM-DD prefix for archived changes
+	Name             string // ID without the archive date prefix
+	Title            string // optional H1 title extracted from proposal.md (without "Change:" prefix)
+	Breaking         bool   // true when **BREAKING** appears under "## What Changes" in proposal.md
+	Schema           string // from .openspec.yaml, if present
+	EffectiveSchema  string // resolved schema name (.openspec.yaml > config.yaml > default)
+	Meta             ChangeMeta
+	MetaFile         *Config          // raw .openspec.yaml file, kept separate from Markdown Artifacts
+	ArtifactStatuses []ArtifactStatus // schema-ordered readiness states
+	Summary          string           // first prose line under "## Why" in proposal.md
+	Artifacts        []Artifact
+	Tasks            TaskStats
+	Deltas           DeltaStats
+	ModTime          time.Time // newest artifact mtime
 }
 
 // Artifact returns the first artifact of the given kind.
@@ -137,15 +143,24 @@ type Config struct {
 	ModTime time.Time
 }
 
+// WorkspaceInfo describes an OpenSpec Workspace root loaded from
+// .openspec-workspace/view.yaml.
+type WorkspaceInfo struct {
+	Name     string
+	ViewPath string
+	Links    []WorkspaceLink // non-null links with paths resolved against Root
+}
+
 // Snapshot is a point-in-time read of an OpenSpec tree.
 type Snapshot struct {
-	Root    string // repository root (parent of openspec/)
-	Dir     string // the openspec/ directory
-	Exists  bool   // whether Dir exists
-	Changes []Change
-	Archive []Change
-	Specs   []Spec
-	Config  *Config // nil when no readable project config exists
+	Root      string         // repository or workspace root
+	Dir       string         // the openspec/ directory (or Root for a workspace)
+	Exists    bool           // whether Dir exists
+	Workspace *WorkspaceInfo // non-nil when loaded from an OpenSpec Workspace
+	Changes   []Change
+	Archive   []Change
+	Specs     []Spec
+	Config    *Config // nil when no readable project config exists
 
 	// Problems are the validation findings for active changes and main specs,
 	// ordered by subject, then errors before warnings, then file and line.

@@ -174,15 +174,57 @@ func ParseSummary(src string) string {
 	return first
 }
 
+// ParseProposalTitle extracts an optional title from the first "# " heading
+// outside fenced code blocks in proposal.md, stripping an optional
+// case-insensitive "Change:" prefix.
+func ParseProposalTitle(src string) string {
+	title := ""
+	lines(src, func(line string) {
+		if title != "" {
+			return
+		}
+		if strings.HasPrefix(line, "# ") {
+			t := strings.TrimSpace(strings.TrimPrefix(line, "# "))
+			if len(t) >= len("change:") && strings.EqualFold(t[:len("change:")], "change:") {
+				t = strings.TrimSpace(t[len("change:"):])
+			}
+			title = t
+		}
+	})
+	return title
+}
+
+// ParseProposalBreaking reports whether proposal.md contains a case-insensitive
+// "**BREAKING**" marker under a "## What Changes" or "### What Changes" section
+// outside fenced code blocks.
+func ParseProposalBreaking(src string) bool {
+	inWhatChanges := false
+	sectionLevel := 0
+	breaking := false
+	lines(src, func(line string) {
+		if breaking {
+			return
+		}
+		if hm := headerRe.FindStringSubmatch(line); hm != nil {
+			level := len(hm[1])
+			heading := cleanName(hm[2])
+			switch {
+			case (level == 2 || level == 3) && strings.EqualFold(heading, "What Changes"):
+				inWhatChanges = true
+				sectionLevel = level
+			case inWhatChanges && level <= sectionLevel:
+				inWhatChanges = false
+			}
+			return
+		}
+		if inWhatChanges && strings.Contains(strings.ToLower(line), "**breaking**") {
+			breaking = true
+		}
+	})
+	return breaking
+}
+
 // ParseSchema reads the "schema:" field from a change's .openspec.yaml.
 func ParseSchema(src string) string {
-	for line := range strings.SplitSeq(src, "\n") {
-		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "schema:"); ok {
-			if i := strings.Index(v, " #"); i >= 0 {
-				v = v[:i] // YAML inline comment
-			}
-			return strings.Trim(strings.TrimSpace(v), `"'`)
-		}
-	}
-	return ""
+	return ParseChangeMeta(src).Schema
 }

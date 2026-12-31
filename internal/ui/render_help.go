@@ -97,7 +97,12 @@ func (m Model) helpLines() []string {
 		th.renSt.Render("✓") + th.muted.Render(" archived   ") +
 		th.remSt.Render("-") + th.muted.Render(" removed")
 	legend3 := "  " + th.muted.Render("Changes:  ") +
-		th.muted.Render("P D S T = proposal, design, spec deltas, tasks   ") +
+		th.muted.Render("P D S T = proposal, design, spec deltas, tasks  ") +
+		th.errBold.Render("BRK") + th.muted.Render(" breaking")
+	legendChips := "  " + th.muted.Render("Chips:    ") +
+		th.addSt.Render("✓") + th.muted.Render(" done  ") +
+		th.modSt.Render("○") + th.muted.Render(" ready  ") +
+		th.subtle.Render("◌") + th.muted.Render(" blocked   ") +
 		th.modSt.Render("ΔN") + th.muted.Render(" pending deltas")
 	legend4 := "  " + th.muted.Render("Problems: ") +
 		th.remSt.Render("✗N") + th.muted.Render("/") + th.modSt.Render("!N") +
@@ -106,7 +111,7 @@ func (m Model) helpLines() []string {
 		th.muted.Render(" in headers (click)  ") +
 		th.remSt.Render("✗") + th.muted.Render(" error  ") +
 		th.modSt.Render("!") + th.muted.Render(" warning")
-	legendConfig := "  " + th.muted.Render("Specs: project config appears first when present")
+	legendConfig := "  " + th.muted.Render("Specs: project config appears first when present (or view.yaml)")
 	legend5 := "  " + th.muted.Render("Conflicts: ") +
 		th.remSt.Render("⇄N") + th.muted.Render(" on rows, ") +
 		th.remSt.Render("N conflicts") + th.muted.Render(" in headers (click for both sources)")
@@ -114,7 +119,7 @@ func (m Model) helpLines() []string {
 		th.remSt.Render("✗") + th.muted.Render(" error   ") +
 		th.modSt.Render("!") + th.muted.Render(" warning   ") +
 		th.remSt.Render("⇄") + th.muted.Render(" worktree conflict")
-	for _, leg := range []string{legend1, legend2, legend3, legend4, legend5, legendOutline, legendConfig} {
+	for _, leg := range []string{legend1, legend2, legend3, legendChips, legend4, legend5, legendOutline, legendConfig} {
 		if innerW > 4 && ansi.StringWidth(leg) > innerW {
 			wrapped := strings.Split(ansi.Wordwrap(leg, innerW-2, ""), "\n")
 			for i, wl := range wrapped {
