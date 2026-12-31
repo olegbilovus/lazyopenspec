@@ -19,13 +19,13 @@ import (
 )
 
 type searchState struct {
-	input                     textinput.Model
-	open, busy, scrollPending bool
-	generation, cursor        int
-	cancel                    context.CancelFunc
-	results                   []searchResult
-	highlight                 *searchResult
-	cache                     map[string]string
+	input                      textinput.Model
+	open, busy, scrollPending  bool
+	generation, cursor, offset int
+	cancel                     context.CancelFunc
+	results                    []searchResult
+	highlight                  *searchResult
+	cache                      map[string]string
 }
 
 type searchDocument struct {
@@ -34,9 +34,10 @@ type searchDocument struct {
 	config                                    bool
 }
 type searchResult struct {
-	document       searchDocument
-	offset, length int // rune positions in normalized rendered text
-	excerpt, text  string
+	document             searchDocument
+	offset, length       int // rune positions in normalized rendered text
+	matchStart, matchLen int // rune offsets within excerpt
+	excerpt, text        string
 }
 type searchResultsMsg struct {
 	sessionID, generation int
@@ -176,7 +177,15 @@ func searchRunCached(ctx context.Context, docs []searchDocument, query string, t
 			if match {
 				lo, hi := max(0, i-30), min(len(text), i+len(needle)+30)
 				excerpt := strings.ReplaceAll(string(text[lo:hi]), "\n", " ")
-				results = append(results, searchResult{document: doc, offset: i, length: len(needle), excerpt: excerpt, text: rendered})
+				results = append(results, searchResult{
+					document:   doc,
+					offset:     i,
+					length:     len(needle),
+					matchStart: i - lo,
+					matchLen:   len(needle),
+					excerpt:    excerpt,
+					text:       rendered,
+				})
 			}
 		}
 	}
@@ -192,7 +201,106 @@ func searchCmd(ctx context.Context, sid, generation int, docs []searchDocument, 
 		return searchResultsMsg{sessionID: sid, generation: generation, results: results, cache: cache}
 	}
 }
+func searchExcerptMatchRange(hit searchResult, query string) (start, length int, ok bool) {
+	runes := []rune(hit.excerpt)
+	if hit.matchLen > 0 && hit.matchStart >= 0 && hit.matchStart+hit.matchLen <= len(runes) {
+		return hit.matchStart, hit.matchLen, true
+	}
+	needle := []rune(query)
+	if len(needle) == 0 || len(needle) > len(runes) {
+		return 0, 0, false
+	}
+	for i := range needle {
+		needle[i] = unicode.ToLower(needle[i])
+	}
+	for i := 0; i+len(needle) <= len(runes); i++ {
+		matched := true
+		for j := range needle {
+			if unicode.ToLower(runes[i+j]) != needle[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return i, len(needle), true
+		}
+	}
+	return 0, 0, false
+}
+
+type searchModalLayout struct {
+	listStartRow   int
+	listHeight     int
+	hasDivider     bool
+	hasFooterBlank bool
+	hasFooter      bool
+}
+
+func searchLayout(r rect) searchModalLayout {
+	h := max(r.h-2, 0)
+	if h == 0 {
+		return searchModalLayout{listStartRow: r.y + 1}
+	}
+	l := searchModalLayout{
+		hasDivider:     h >= 5,
+		hasFooterBlank: h >= 6,
+		hasFooter:      h >= 2,
+	}
+	topRows := 1
+	if l.hasDivider {
+		topRows++
+	}
+	bottomRows := 0
+	if l.hasFooter {
+		bottomRows++
+	}
+	if l.hasFooterBlank {
+		bottomRows++
+	}
+	l.listStartRow = r.y + 1 + topRows
+	l.listHeight = max(h-topRows-bottomRows, 0)
+	return l
+}
+
+func (m *Model) clampSearchCursorFor(s *sessionState) {
+	if s == nil {
+		return
+	}
+	n := len(s.search.results)
+	if n == 0 {
+		s.search.cursor, s.search.offset = 0, 0
+		return
+	}
+	s.search.cursor = clamp(s.search.cursor, 0, n-1)
+	h := searchLayout(m.searchRect()).listHeight
+	if h <= 0 {
+		s.search.offset = s.search.cursor
+		return
+	}
+	if s.search.cursor < s.search.offset {
+		s.search.offset = s.search.cursor
+	}
+	if s.search.cursor >= s.search.offset+h {
+		s.search.offset = s.search.cursor - h + 1
+	}
+	s.search.offset = clamp(s.search.offset, 0, max(n-h, 0))
+}
+
+func (m *Model) clampSearchCursor() {
+	m.clampSearchCursorFor(m.sessionState)
+}
+
+func (m *Model) closeSearch() {
+	m.search.open = false
+	m.search.input.Blur()
+}
+
 func (m *Model) openSearch() tea.Cmd {
+	if m.showThemes {
+		m.closeThemesOverlay(true)
+	}
+	m.closeSessionsOverlay()
+	m.showHelp = false
 	m.showLinks = false
 	s := &m.search
 	if s.input.CharLimit == 0 {
@@ -200,6 +308,7 @@ func (m *Model) openSearch() tea.Cmd {
 		s.input.Placeholder = "search rendered content"
 	}
 	s.open = true
+	m.clampSearchCursor()
 	return tea.Batch(s.input.Focus(), m.runSearch())
 }
 func (m *Model) runSearch() tea.Cmd {
@@ -213,6 +322,7 @@ func (m *Model) runSearch() tea.Cmd {
 		s.busy = false
 		s.results = nil
 		s.cursor = 0
+		s.offset = 0
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -224,17 +334,26 @@ func (m *Model) handleSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 	s := &m.search
 	switch msg.String() {
 	case "esc":
-		s.open = false
-		s.input.Blur()
+		m.closeSearch()
 		return nil
 	case "up":
-		s.cursor = clamp(s.cursor-1, 0, max(len(s.results)-1, 0))
+		s.cursor--
+		m.clampSearchCursor()
 		return nil
 	case "down":
-		s.cursor = clamp(s.cursor+1, 0, max(len(s.results)-1, 0))
+		s.cursor++
+		m.clampSearchCursor()
+		return nil
+	case "pgup":
+		s.cursor -= max(searchLayout(m.searchRect()).listHeight, 1)
+		m.clampSearchCursor()
+		return nil
+	case "pgdown":
+		s.cursor += max(searchLayout(m.searchRect()).listHeight, 1)
+		m.clampSearchCursor()
 		return nil
 	case "enter":
-		if !s.busy && s.cursor < len(s.results) {
+		if !s.busy && s.cursor >= 0 && s.cursor < len(s.results) {
 			m.openSearchResult(s.results[s.cursor])
 		}
 		return nil
@@ -247,6 +366,29 @@ func (m *Model) handleSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 		return tea.Batch(cmd, m.runSearch())
 	}
 	return cmd
+}
+func (m *Model) handleSearchWheel(delta int) {
+	m.search.cursor += delta
+	m.clampSearchCursor()
+}
+func (m *Model) handleSearchClick(mouse tea.Mouse) {
+	r := m.searchRect()
+	if !r.contains(mouse.X, mouse.Y) {
+		m.closeSearch()
+		return
+	}
+	s := &m.search
+	if s.busy || len(s.results) == 0 {
+		return
+	}
+	layout := searchLayout(r)
+	row := mouse.Y - layout.listStartRow
+	if row < 0 || row >= layout.listHeight {
+		return
+	}
+	if idx := s.offset + row; idx >= 0 && idx < len(s.results) {
+		m.openSearchResult(s.results[idx])
+	}
 }
 func (m *Model) openSearchResult(hit searchResult) {
 	p := hit.document.panel
@@ -270,8 +412,7 @@ func (m *Model) openSearchResult(hit searchResult) {
 	m.activeActivity = activityRowID{}
 	m.diffMode = false
 	m.tabs[targetKey(p, id)] = hit.document.artifact
-	m.search.open = false
-	m.search.input.Blur()
+	m.closeSearch()
 	m.search.highlight = &hit
 	m.search.scrollPending = true
 	m.mainKey = ""
@@ -289,46 +430,310 @@ func (m Model) searchRect() rect {
 	return rect{x: g.body.x + (g.body.w-w)/2, y: g.body.y + (g.body.h-h)/2, w: w, h: h}
 }
 func (m Model) renderSearch(r rect) string {
+	th := m.theme
 	s := m.search
 	w := max(r.w-2, 0)
 	h := max(r.h-2, 0)
+	layout := searchLayout(r)
+
 	ti := s.input
 	ti.SetWidth(max(w-3, 1))
-	rows := []string{"/ " + ti.View()}
-	if s.busy {
-		rows = append(rows, " searching…")
-	} else if len(s.results) == 0 {
-		rows = append(rows, " no results")
-	} else {
-		listH := max(h-2, 0)
-		offset := clamp(s.cursor-listH+1, 0, max(len(s.results)-listH, 0))
-		for i := offset; i < min(len(s.results), offset+listH); i++ {
-			hit := s.results[i]
-			prefix := "  "
-			if i == s.cursor {
-				prefix = "▌ "
+	rows := make([]string, 0, h)
+	if h > 0 {
+		rows = append(rows, th.title.Render("/ ")+ti.View())
+	}
+	if layout.hasDivider {
+		rows = append(rows, th.subtle.Render(strings.Repeat("─", w)))
+	}
+
+	if layout.listHeight > 0 {
+		switch {
+		case s.busy:
+			rows = append(rows, " "+th.mutedItalic.Render("searching…"))
+		case len(s.results) == 0:
+			empty := "no results"
+			if strings.TrimSpace(s.input.Value()) == "" {
+				empty = "type to search…"
 			}
-			label := hit.document.item + " / " + hit.document.artifact
-			if hit.document.source != "" {
-				label += " [" + hit.document.source + "]"
+			rows = append(rows, " "+th.mutedItalic.Render(empty))
+		default:
+			cursor := clamp(s.cursor, 0, len(s.results)-1)
+			offset := clamp(s.offset, 0, max(len(s.results)-layout.listHeight, 0))
+			if cursor < offset {
+				offset = cursor
 			}
-			row := fitWidth(prefix+label+": "+hit.excerpt, w, m.widthMethod)
-			if i == s.cursor {
-				row = searchHighlightStyle().Render(row)
+			if cursor >= offset+layout.listHeight {
+				offset = cursor - layout.listHeight + 1
 			}
-			rows = append(rows, row)
+			end := min(len(s.results), offset+layout.listHeight)
+			for i := offset; i < end; i++ {
+				rows = append(rows, m.renderSearchRow(s.results[i], i == cursor, w))
+			}
 		}
 	}
-	for len(rows) < max(h-1, 0) {
+
+	targetBeforeFooter := h
+	if layout.hasFooter {
+		targetBeforeFooter--
+	}
+	if layout.hasFooterBlank {
+		targetBeforeFooter--
+	}
+	for len(rows) < targetBeforeFooter {
 		rows = append(rows, "")
 	}
-	if h > 0 {
-		rows = append(rows, " ↑/↓ move  enter open  esc close")
+	if layout.hasFooterBlank {
+		rows = append(rows, "")
+	}
+	if layout.hasFooter {
+		hint := func(k, d string) string { return th.key.Render(k) + " " + th.keyDesc.Render(d) }
+		anchor := hint("esc", "close")
+		full := []string{
+			hint("↑/↓", "move"),
+			hint("pgup/pgdn", "page"),
+			hint("enter/click", "open"),
+			anchor,
+		}
+		priority := []string{
+			hint("enter", "open"),
+			hint("↑/↓", "move"),
+			hint("pgup/pgdn", "page"),
+		}
+		rows = append(rows, fitModalHints(full, priority, anchor, w))
 	}
 	if len(rows) > h {
 		rows = rows[:h]
 	}
-	return m.box("Search", fmt.Sprintf("%d results", len(s.results)), strings.Join(rows, "\n"), r.w, r.h, true)
+
+	title := th.title.Render("Search")
+	var footer string
+	switch {
+	case s.busy:
+		footer = th.mutedItalic.Render("searching…")
+	case len(s.results) > 0:
+		footer = th.muted.Render(fmt.Sprintf("%d of %d", clamp(s.cursor, 0, len(s.results)-1)+1, len(s.results)))
+	default:
+		footer = th.muted.Render("0 results")
+	}
+	return m.box(title, footer, strings.Join(rows, "\n"), r.w, r.h, true)
+}
+
+func (m Model) renderSearchRow(hit searchResult, sel bool, w int) string {
+	if w <= 0 {
+		return ""
+	}
+	th := m.theme
+	wm := m.widthMethod
+	pt := &painter{bg: sel, th: th, w: w, wm: wm}
+
+	cursor := " "
+	if sel {
+		cursor = "▌"
+	}
+	pt.put(lipgloss.NewStyle().Foreground(th.accent), cursor)
+	if w == 1 {
+		return pt.String()
+	}
+	pt.put(lipgloss.NewStyle(), " ")
+
+	rem := w - 2
+	if rem <= 0 {
+		return pt.String()
+	}
+
+	itemSt := th.bold
+	artSt := th.muted
+	if sel {
+		itemSt = lipgloss.NewStyle().Foreground(th.accent).Bold(true)
+		artSt = lipgloss.NewStyle().Foreground(th.text)
+	}
+
+	var labelSegs []segment
+	item := hit.document.item
+	artifact := hit.document.artifact
+	if hit.document.config && item != "" && item == artifact {
+		labelSegs = append(labelSegs, segment{itemSt, item})
+	} else {
+		if item != "" {
+			labelSegs = append(labelSegs, segment{itemSt, item})
+		}
+		if item != "" && artifact != "" {
+			labelSegs = append(labelSegs, segment{th.subtle, "/"})
+		}
+		if artifact != "" {
+			labelSegs = append(labelSegs, segment{artSt, artifact})
+		}
+	}
+	if hit.document.source != "" {
+		labelSegs = append(labelSegs, segment{th.muted, " [" + hit.document.source + "]"})
+	}
+
+	labelW := 0
+	for _, seg := range labelSegs {
+		labelW += cellWidth(seg.s, wm)
+	}
+
+	if hit.excerpt == "" {
+		putSegmentsTruncated(pt, labelSegs, rem, wm)
+		return pt.String()
+	}
+	if len(labelSegs) == 0 {
+		writeSearchExcerpt(pt, hit, m.search.input.Value(), rem, sel)
+		return pt.String()
+	}
+	if rem <= 3 {
+		putSegmentsTruncated(pt, labelSegs, rem, wm)
+		return pt.String()
+	}
+
+	const sepW = 2
+	excerptW := cellWidth(hit.excerpt, wm)
+	maxLabel := labelW
+	if labelW+sepW+excerptW > rem {
+		minExcerpt := min(excerptW, max(rem/2, 14))
+		if w < 28 {
+			minExcerpt = min(excerptW, max(rem/3, 6))
+		}
+		hiLabel := max(rem-sepW-1, 1)
+		loLabel := min(4, hiLabel)
+		maxLabel = clamp(rem-sepW-minExcerpt, loLabel, hiLabel)
+	}
+	usedLabel := putSegmentsTruncated(pt, labelSegs, min(labelW, maxLabel), wm)
+	rem -= usedLabel
+	if rem >= sepW {
+		pt.put(th.subtle, ": ")
+		rem -= sepW
+	} else if rem > 0 {
+		pt.put(th.subtle, ":")
+		rem--
+	}
+	writeSearchExcerpt(pt, hit, m.search.input.Value(), rem, sel)
+	return pt.String()
+}
+
+func putSegmentsTruncated(pt *painter, segs []segment, maxW int, wm ansi.Method) int {
+	if maxW <= 0 || len(segs) == 0 {
+		return 0
+	}
+	total := 0
+	for _, seg := range segs {
+		total += cellWidth(seg.s, wm)
+	}
+	if total <= maxW {
+		for _, seg := range segs {
+			pt.put(seg.st, seg.s)
+		}
+		return total
+	}
+	limit := max(maxW-1, 0)
+	written := 0
+	for _, seg := range segs {
+		sw := cellWidth(seg.s, wm)
+		if written+sw <= limit {
+			pt.put(seg.st, seg.s)
+			written += sw
+			continue
+		}
+		if rem := limit - written; rem > 0 {
+			part := truncateWidth(seg.s, rem, "", wm)
+			pt.put(seg.st, part)
+			written += cellWidth(part, wm)
+		}
+		pt.put(pt.th.subtle, "…")
+		written++
+		break
+	}
+	return written
+}
+
+func writeSearchExcerpt(pt *painter, hit searchResult, query string, avail int, sel bool) {
+	if avail <= 0 || hit.excerpt == "" {
+		return
+	}
+	wm := pt.wm
+	textSt := pt.th.muted
+	if sel {
+		textSt = lipgloss.NewStyle().Foreground(pt.th.text)
+	}
+	matchStart, matchLen, hasMatch := searchExcerptMatchRange(hit, query)
+	if !hasMatch {
+		pt.put(textSt, truncateWidth(hit.excerpt, avail, "…", wm))
+		return
+	}
+
+	runes := []rune(hit.excerpt)
+	before := runes[:matchStart]
+	matched := runes[matchStart : matchStart+matchLen]
+	after := runes[matchStart+matchLen:]
+
+	beforeW := cellWidth(string(before), wm)
+	matchedW := cellWidth(string(matched), wm)
+	afterW := cellWidth(string(after), wm)
+
+	leadEllipsis := false
+	if beforeW+matchedW+afterW > avail {
+		if matchedW >= avail {
+			before = nil
+		} else {
+			extra := avail - matchedW
+			wantAfter := 0
+			if len(after) > 0 {
+				if len(before) > 0 {
+					wantAfter = min(afterW, max(extra/3, 1))
+					if extra-wantAfter < 1 {
+						wantAfter = 0
+					}
+				} else {
+					wantAfter = min(afterW, extra)
+				}
+			}
+			beforeBudget := extra - wantAfter
+			if beforeW > beforeBudget && len(before) > 0 {
+				if beforeBudget <= 0 {
+					before = nil
+				} else if beforeBudget == 1 {
+					before = nil
+					leadEllipsis = true
+				} else {
+					target := beforeBudget - 1
+					cut := 0
+					for cut < len(before) && cellWidth(string(before[cut:]), wm) > target {
+						cut++
+					}
+					if cut > 0 {
+						leadEllipsis = true
+						before = before[cut:]
+					}
+				}
+			}
+		}
+	}
+
+	rem := avail
+	if leadEllipsis && rem > 0 {
+		pt.put(pt.th.subtle, "…")
+		rem--
+	}
+	if len(before) > 0 && rem > 0 {
+		s := truncateWidth(string(before), rem, "", wm)
+		pt.put(textSt, s)
+		rem -= cellWidth(s, wm)
+	}
+	if len(matched) > 0 && rem > 0 {
+		s := string(matched)
+		if cellWidth(s, wm) > rem {
+			s = truncateWidth(s, rem, "…", wm)
+		}
+		pt.out.WriteString(searchHighlightStyle().Render(s))
+		rem -= cellWidth(s, wm)
+	}
+	if len(after) > 0 && rem > 0 {
+		s := string(after)
+		if cellWidth(s, wm) > rem {
+			s = truncateWidth(s, rem, "…", wm)
+		}
+		pt.put(textSt, s)
+	}
 }
 
 type searchCell struct {

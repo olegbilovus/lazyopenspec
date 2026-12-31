@@ -139,7 +139,7 @@ In Auto mode, the lists stack above the full-width preview at 84 columns or fewe
 | `J` `K`, `ctrl+d` `ctrl+u` | scroll the main pane by half a page from anywhere |
 | `[` `]` | previous / next file tab |
 | `/` | filter the focused list; Enter keeps the query, Escape cancels editing |
-| `ctrl+f` | search rendered repository content; use up/down and Enter to open a match |
+| `ctrl+f` | search rendered repository content; arrows, `pgup`/`pgdn`, or mouse wheel move; Enter or click opens; `esc` or click outside closes |
 | `o`, `j` / `k`, `enter`, `esc` | focus the table of contents (pre-selecting the active section), move, jump or toggle, and leave while restoring scroll |
 | `O` | collapse or expand the active document's table of contents in place |
 | `p` | open Problems for the selected change or spec |
@@ -169,10 +169,10 @@ Eligible Markdown documents show a table of contents separated by a horizontal d
 For keyboard selection, press `V` in a Markdown or diff preview, move to the start, and press `space` to anchor. Move with the arrows and press `y` to copy. `esc` clears the selection; a second `esc` returns to the list. View changes and live edits also clear it.
 
 **Mouse:**
-- **Left-click** selects panels/rows, switches file/delta tabs or jumps directly to hidden tabs via `‹`/`›` overflow arrows, jumps via header status chips (`✓ proposal`, `✓ specs`, `History N`, `✗ N` / `! N`, `N conflicts`, etc.), list `⇄N` conflict and `✗N` / `!N` validation badges, and `Δ pending:` links, cycles diff bases via the tab-bar `[diff: ...]` badge (or toggles Activity Step/Total), or opens the Session Switcher via the header `[active/total]` badge.
+- **Left-click** selects panels/rows, opens results in the `ctrl+f` Search modal (click outside to dismiss), switches file/delta tabs or jumps directly to hidden tabs via `‹`/`›` overflow arrows, jumps via header status chips (`✓ proposal`, `✓ specs`, `History N`, `✗ N` / `! N`, `N conflicts`, etc.), list `⇄N` conflict and `✗N` / `!N` validation badges, and `Δ pending:` links, cycles diff bases via the tab-bar `[diff: ...]` badge (or toggles Activity Step/Total), or opens the Session Switcher via the header `[active/total]` badge.
 - **Left-click & drag** inside the main pane viewport highlights and auto-copies plain text (`esc` clears the selection). In diff views, both mouse drag and `V` keyboard selection copy only the code text (omitting line numbers, diff signs, and chrome rows, and rejoining soft-wrapped lines cleanly).
 - **Ctrl+left-click** (or press `L` to open the keyboard **Link Picker**) a Markdown link to navigate in-app to tracked OpenSpec files (main specs, active/archived change artifacts, or `config.yaml`, including linked worktrees) or scroll directly to same-document and cross-file `#heading` anchors, with Back/Forward history (`backspace`/`ctrl+o`/`alt+left` and `alt+right`). Non-OpenSpec local files open in the configured editor, and HTTP(S) links open in the default browser on the machine hosting the viewer. Terminal support for mouse modifiers varies.
-- **Mouse wheel** scrolls the pane under the pointer, or cycles tabs when hovering the tab bar.
+- **Mouse wheel** scrolls the pane or open modal (`ctrl+f` Search, `x` Sessions, `t` Themes, `L` Links, `?` Help) under the pointer, or cycles tabs when hovering the tab bar.
 
 ## How it works
 
