@@ -39,7 +39,7 @@ Each list SHALL keep its own filter within each session until cleared. Pressing 
 - **AND** left-clicking `/query (N)` focuses that panel and re-opens filter editing with the existing query
 
 ### Requirement: Search visible repository content
-Pressing `ctrl+f` SHALL open a repository search interface. It SHALL search case-insensitive literal text displayed when rendering active change artifacts, main specs, project config, and archived artifacts in the current repository view, including linked worktrees. It SHALL exclude source syntax and link destinations that are not displayed. Results SHALL identify the item, artifact, source worktree when relevant, and matching visible text.
+Pressing `ctrl+f` SHALL open repository search over case-insensitive literal rendered text of active change artifacts, main specs, project config, and archived artifacts in the current repository view (including linked worktrees), excluding hidden syntax and link destinations. Results SHALL show item, artifact, worktree source when relevant, and excerpt with high-contrast matched-span highlighting (trimming leading context when narrow, with monochrome underline fallback).
 
 #### Scenario: Find displayed link text
 - **WHEN** a user searches for the visible label of a Markdown link
@@ -53,6 +53,10 @@ Pressing `ctrl+f` SHALL open a repository search interface. It SHALL search case
 #### Scenario: No results
 - **WHEN** a nonempty query has no matches
 - **THEN** search shows a no-results state and lets the user edit the query or exit
+
+#### Scenario: Matched span remains visible when excerpt is truncated
+- **WHEN** a search match occurs after a long leading prefix in a narrow Search modal
+- **THEN** the excerpt trims leading context as needed so the highlighted matched substring stays visible within the row width
 
 ### Requirement: Open and highlight search matches
 Selecting a search result SHALL open the matching artifact in the main pane, scroll to the match, and visibly highlight the matching rendered text. The highlight SHALL remain aligned across wrapping, terminal resizing, and theme changes. The user SHALL be able to return to the result list and select another match. Search highlighting SHALL not change copied document text or activate links.
@@ -81,7 +85,7 @@ Search results SHALL reflect successful snapshot updates for the active reposito
 - **THEN** results come from that session's repository view and the first session's search state is retained
 
 ### Requirement: Search controls and feedback
-Search and filter inputs SHALL accept ordinary text without triggering navigation shortcuts. Escape or clicking outside the Search modal SHALL close Search without navigating; Escape during filter editing SHALL cancel it. Inside Search, `up`/`down`, `pgup`/`pgdown`, and the mouse wheel SHALL move or scroll results, and `enter` or left-clicking a result row SHALL open it. The viewer SHALL show styled responsive modal hints, search progress, and remain usable in compact layouts.
+Search and filter inputs SHALL accept text without triggering shortcuts. `Esc` or clicking outside Search SHALL close it without navigating; `Esc` during filter editing SHALL cancel it. `up`/`down`, `pgup`/`pgdown`, and wheel SHALL move results; `enter`/click SHALL open them. The Search modal SHALL use the active theme for its title, `i of N` counter, prompt, italic empty/loading states, responsive hints, and selected rows (`▌` cursor + selection background, monochrome-legible).
 
 #### Scenario: Search in a short terminal
 - **WHEN** a user opens search in a 60-by-16 terminal
@@ -99,17 +103,10 @@ Search and filter inputs SHALL accept ordinary text without triggering navigatio
 - **WHEN** Search is open over the live UI and the user left-clicks outside the modal bounds
 - **THEN** Search closes without changing the active item, tab, or starting a text selection
 
-### Requirement: Search modal visual parity and excerpt match highlighting
-The Search modal SHALL style its title, `i of N` counter, prompt, italic empty/loading states, and rows using the active color theme rather than a hardcoded full-row yellow banner. Selected rows SHALL use the theme selection background with a left accent cursor (`▌`), while matched query substrings inside every result's excerpt (selected and unselected) SHALL receive distinct high-contrast highlighting with underline fallback for monochrome profiles.
-
 #### Scenario: Selected row uses active theme styling and highlights only the matched span
 - **WHEN** Search displays multiple matching results in any built-in theme (including dark, light, or OLED black mode)
 - **THEN** the selected row renders with the active theme's selection background and a `▌` cursor bar instead of painting the entire row solid yellow
 - **AND** only the matched query text inside each result's excerpt is highlighted on both selected and unselected rows
-
-#### Scenario: Matched span remains visible when excerpt is truncated
-- **WHEN** a search match occurs after a long leading prefix in a narrow Search modal
-- **THEN** the excerpt trims leading context as needed so the highlighted matched substring stays visible within the row width
 
 #### Scenario: Monochrome and NO_COLOR fallback keeps selection and matches legible
 - **WHEN** Search renders under an ASCII/no-color profile
