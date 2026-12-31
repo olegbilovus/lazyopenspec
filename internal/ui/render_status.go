@@ -323,7 +323,12 @@ func (m Model) renderFooter() string {
 	if m.filterEditing {
 		hints = []string{hint("enter", "keep"), hint("esc", "cancel")}
 	} else if m.focus < numLists {
-		hints = append([]string{hint("/", "filter"), hint("ctrl+f", "search")}, hints...)
+		prefix := []string{hint("/", "filter")}
+		if m.filters[m.focus] != "" {
+			prefix = append(prefix, hint("esc", "clear"))
+		}
+		prefix = append(prefix, hint("ctrl+f", "search"))
+		hints = append(prefix, hints...)
 	} else if !m.keySel.active && !m.tocFocused {
 		if m.onProblemsTab() || m.onHistoryTab() {
 			hints = append(hints, hint("ctrl+f", "search"))

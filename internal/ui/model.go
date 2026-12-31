@@ -97,6 +97,8 @@ type Model struct {
 	widthMethod     ansi.Method
 
 	width, height int
+	sidebarPct    int // 0 = automatic default; 25..55 = explicit landscape sidebar percentage
+	resizingSplit bool
 	zoom          bool
 	showHelp      bool
 	helpOffset    int
@@ -110,21 +112,23 @@ type Model struct {
 	prevOLEDBlack bool
 	portraitMode  PortraitMode
 
-	sessions        []*sessionState
-	active          int
-	nextSessionID   int
-	showSessions    bool
-	sessionCursor   int
-	sessionOffset   int
-	addingSession   bool
-	sessionInput    textinput.Model
-	sessionInputErr string
-	closedWorktrees map[string]bool
-	repositoryView  *repositoryView
-	viewIndex       snapshotViewIndex
-	analysis        conflictAnalysisState
-	conflictCount   int
-	conflictsByItem map[string][]spec.Conflict
+	sessions          []*sessionState
+	active            int
+	nextSessionID     int
+	showSessions      bool
+	sessionCursor     int
+	sessionOffset     int
+	addingSession     bool
+	sessionInput      textinput.Model
+	sessionInputErr   string
+	sessionTabMatches []string
+	sessionTabIdx     int
+	closedWorktrees   map[string]bool
+	repositoryView    *repositoryView
+	viewIndex         snapshotViewIndex
+	analysis          conflictAnalysisState
+	conflictCount     int
+	conflictsByItem   map[string][]spec.Conflict
 
 	now           time.Time
 	canEdit       bool
@@ -272,6 +276,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 		if m.width != msg.Width || m.height != msg.Height {
 			m.clearSelection()
 		}
+		m.resizingSplit = false
 		m.width, m.height = msg.Width, msg.Height
 		m.clampAll()
 		m.clampSessionCursor()
@@ -473,8 +478,13 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd, redrawMode) {
 
 	default:
 		if m.showSessions && m.addingSession {
+			before := m.sessionInput.Value()
 			var cmd tea.Cmd
 			m.sessionInput, cmd = m.sessionInput.Update(msg)
+			if m.sessionInput.Value() != before {
+				m.resetSessionTabCompletion()
+				m.sessionInputErr = ""
+			}
 			cmds = append(cmds, cmd)
 		}
 	}

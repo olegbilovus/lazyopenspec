@@ -9,6 +9,7 @@ import (
 )
 
 func (m *Model) openHelpOverlay() {
+	m.resizingSplit = false
 	if m.showThemes {
 		m.closeThemesOverlay(true)
 	}
@@ -37,7 +38,7 @@ func (m Model) helpLines() []string {
 	innerW := max(m.helpModalWidth()-2, 1)
 	rows := [][2]string{
 		{"tab / shift+tab", "cycle panels"},
-		{"/", "filter the focused list; enter keeps, esc cancels"},
+		{"/", "filter the focused list; enter keeps, esc cancels edit or clears active filter (click ×)"},
 		{"ctrl+f", "search rendered repository content; arrows/pgup/pgdn/wheel move, enter/click opens"},
 		{"1 2 3 4 / 0", "jump to Changes, Specs, Archive, Activity / main"},
 		{"j k / up down", "move selection, or scroll when main is focused"},
@@ -47,7 +48,7 @@ func (m Model) helpLines() []string {
 		{"o", "toggle table of contents focus; j/k move, enter opens or toggles, esc/o restores scroll"},
 		{"O", "collapse or expand the table of contents in place"},
 		{"p", "open Problems for the selected change or spec"},
-		{"esc / h", "back to list (esc also clears selection/errors)"},
+		{"esc / h", "back to list (esc also clears active list filter, selection, or errors)"},
 		{"J K / ctrl+d ctrl+u", "scroll main pane by half a page"},
 		{"[ ]", "previous / next file tab"},
 		{"d", "toggle diff (vs HEAD outside Activity; version diff in Activity)"},
@@ -65,9 +66,10 @@ func (m Model) helpLines() []string {
 		{"f", "follow mode: jump to whatever the agents touch next"},
 		{"s", "sort changes by name / most recently edited"},
 		{"z", "zoom main pane"},
+		{"< > / =", "resize landscape sidebar (25%-55%) or reset to default; drag split border"},
 		{"v", "cycle layout (portrait / landscape / auto)"},
 		{"t", "open color theme picker (live preview, b OLED black)"},
-		{"x", "open session switcher with full directory paths"},
+		{"x", "open session switcher with full directory paths (a add dir with tab completion)"},
 		{"c", "clear activity log"},
 		{"r", "force reload"},
 		{"q", "quit"},

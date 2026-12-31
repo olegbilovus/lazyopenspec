@@ -40,8 +40,11 @@ func (g geometry) listContent(p panelID) rect {
 }
 
 const (
-	headerRows = 1
-	footerRows = 1
+	headerRows     = 1
+	footerRows     = 1
+	minSidebarPct  = 25
+	maxSidebarPct  = 55
+	sidebarStepPct = 3
 )
 
 // PortraitMode mirrors lazygit's gui.portraitMode: whether to stack the side
@@ -83,10 +86,20 @@ func (m Model) geometry() geometry {
 
 	// Side section beside the main pane, or (portrait) above it taking a
 	// third of the height, like lazygit's default sidePanelWidth of 0.3333.
-	side := rect{0, headerRows, clamp(m.width*38/100, 34, 60), bodyH}
+	sideW := clamp(m.width*38/100, 34, 60)
 	if m.width < 80 {
-		side.w = m.width / 2
+		sideW = m.width / 2
 	}
+	if !g.portrait && m.sidebarPct > 0 {
+		if m.width <= 0 {
+			sideW = 0
+		} else {
+			minSideW := min(20, max(m.width/4, 1))
+			maxSideW := min(max(m.width-24, minSideW), m.width)
+			sideW = clamp(m.width*m.sidebarPct/100, minSideW, maxSideW)
+		}
+	}
+	side := rect{0, headerRows, sideW, bodyH}
 	g.main = rect{side.w, headerRows, m.width - side.w, bodyH}
 	if g.portrait {
 		side = rect{0, headerRows, m.width, bodyH / 3}

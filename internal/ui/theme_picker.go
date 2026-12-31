@@ -11,6 +11,7 @@ import (
 )
 
 func (m *Model) openThemesOverlay() {
+	m.resizingSplit = false
 	m.showThemes = true
 	m.showSessions = false
 	m.showHelp = false

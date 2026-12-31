@@ -484,3 +484,120 @@ func TestSessionSwitcherFooterHintsResponsive(t *testing.T) {
 		t.Errorf("24x16 add-session footer = %q, want whole esc cancel without ellipsis", addLine)
 	}
 }
+
+func TestSessionTabDirectoryCompletion(t *testing.T) {
+	tmp := t.TempDir()
+	for _, rel := range []string{
+		"alpha-repo/nested-dir",
+		"app-a",
+		"app-b",
+		"app-c",
+		".hidden-dir",
+	} {
+		if err := os.MkdirAll(filepath.Join(tmp, rel), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "app-file.txt"), []byte("not a dir"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	symlinkCreated := os.Symlink(filepath.Join(tmp, "alpha-repo"), filepath.Join(tmp, "sym-repo")) == nil
+
+	slashRoot := filepath.ToSlash(tmp)
+	if !strings.HasSuffix(slashRoot, "/") {
+		slashRoot += "/"
+	}
+
+	// Unique match appends separator and allows descending on next Tab.
+	m := fixtureModel(t, 120, 40)
+	m = step(t, m, key("x"))
+	m = step(t, m, key("a"))
+
+	// Prompt footer advertises "tab complete".
+	overlay := ansi.Strip(m.renderSessionsOverlay(m.sessionModalRect()))
+	if !strings.Contains(overlay, "tab complete") {
+		t.Fatalf("add-directory prompt missing 'tab complete' hint:\n%s", overlay)
+	}
+
+	m.sessionInput.SetValue(slashRoot + "alp")
+	m = step(t, m, key("tab"))
+	if got, want := m.sessionInput.Value(), slashRoot+"alpha-repo/"; got != want {
+		t.Fatalf("unique match = %q, want %q", got, want)
+	}
+	m = step(t, m, key("tab"))
+	if got, want := m.sessionInput.Value(), slashRoot+"alpha-repo/nested-dir/"; got != want {
+		t.Fatalf("descend unique match = %q, want %q", got, want)
+	}
+
+	// Symlink to directory is included when OS supports symlinks.
+	if symlinkCreated {
+		cands := completeDirectoryCandidates(slashRoot + "sym")
+		if len(cands) != 1 || cands[0] != slashRoot+"sym-repo" {
+			t.Fatalf("symlink completion = %v, want [%s]", cands, slashRoot+"sym-repo")
+		}
+	}
+
+	// Multiple matches cycle forward with Tab, backward with Shift+Tab, and skip regular files.
+	shiftTab := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+	m.sessionInput.SetValue(slashRoot + "app-")
+	m.resetSessionTabCompletion()
+	wantCycle := []string{slashRoot + "app-a", slashRoot + "app-b", slashRoot + "app-c", slashRoot + "app-a"}
+	for i, want := range wantCycle {
+		m = step(t, m, key("tab"))
+		if got := m.sessionInput.Value(); got != want {
+			t.Fatalf("Tab step %d = %q, want %q", i, got, want)
+		}
+	}
+	// Overlay shows match progress while cycling.
+	cycleOverlay := ansi.Strip(m.renderSessionsOverlay(m.sessionModalRect()))
+	if !strings.Contains(cycleOverlay, "(1/3)") {
+		t.Fatalf("cycling overlay missing (1/3) counter:\n%s", cycleOverlay)
+	}
+
+	// Shift+Tab cycles backward and wraps around.
+	m = step(t, m, shiftTab)
+	if got, want := m.sessionInput.Value(), slashRoot+"app-c"; got != want {
+		t.Fatalf("Shift+Tab wrap = %q, want %q", got, want)
+	}
+	m = step(t, m, shiftTab)
+	if got, want := m.sessionInput.Value(), slashRoot+"app-b"; got != want {
+		t.Fatalf("Shift+Tab step 2 = %q, want %q", got, want)
+	}
+
+	// Editing resets completion cycle.
+	m = step(t, m, key("/"))
+	if len(m.sessionTabMatches) != 0 {
+		t.Fatalf("typing '/' did not reset sessionTabMatches: %v", m.sessionTabMatches)
+	}
+
+	// Hidden dot-directories are omitted unless '.' is typed.
+	if cands := completeDirectoryCandidates(slashRoot); strings.Contains(strings.Join(cands, ","), ".hidden-dir") {
+		t.Fatalf("dot-dir leaked into default candidates: %v", cands)
+	}
+	if cands := completeDirectoryCandidates(slashRoot + "."); len(cands) != 1 || cands[0] != slashRoot+".hidden-dir" {
+		t.Fatalf("dot-prefix candidates = %v, want [%s.hidden-dir]", cands, slashRoot)
+	}
+
+	// Leading '~' prefix is preserved without expanding to an absolute home path.
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
+	t.Setenv("HOMEDRIVE", "")
+	t.Setenv("HOMEPATH", "")
+	tildeCands := completeDirectoryCandidates("~/app-")
+	wantTilde := []string{"~/app-a", "~/app-b", "~/app-c"}
+	if strings.Join(tildeCands, ",") != strings.Join(wantTilde, ",") {
+		t.Fatalf("tilde candidates = %v, want %v", tildeCands, wantTilde)
+	}
+	bareTilde := completeDirectoryCandidates("~")
+	if len(bareTilde) == 0 || !strings.HasPrefix(bareTilde[0], "~/") || strings.Contains(strings.Join(bareTilde, ","), ".hidden-dir") {
+		t.Fatalf("bare tilde candidates = %v, want ~/... without dot-dirs", bareTilde)
+	}
+
+	// Non-existent directory is a clean no-op with no spurious error.
+	m.sessionInput.SetValue(slashRoot + "does-not-exist/sub")
+	m.resetSessionTabCompletion()
+	m = step(t, m, key("tab"))
+	if m.sessionInputErr != "" || m.sessionInput.Value() != slashRoot+"does-not-exist/sub" {
+		t.Fatalf("missing dir Tab should be no-op: val=%q err=%q", m.sessionInput.Value(), m.sessionInputErr)
+	}
+}

@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/olegbilovus/lazyopenspec/internal/spec"
@@ -163,6 +165,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			} else {
 				m.setFocus(m.lastList)
 			}
+		} else if m.focus < numLists && m.filters[m.focus] != "" {
+			m.setFilter(m.focus, "")
 		}
 	case "h", "left":
 		if m.focus == panelMain {
@@ -214,11 +218,39 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.cursors[panelChanges] = i
 		}
 		m.clampAll()
+	case "<", ">":
+		if m.portrait() || m.zoom {
+			return nil
+		}
+		pct := m.sidebarPct
+		if pct == 0 {
+			g := m.geometry()
+			pct = clamp(g.main.x*100/max(m.width, 1), minSidebarPct, maxSidebarPct)
+		}
+		if key == "<" {
+			pct -= sidebarStepPct
+		} else {
+			pct += sidebarStepPct
+		}
+		m.sidebarPct = clamp(pct, minSidebarPct, maxSidebarPct)
+		m.clearSelection()
+		m.clampAll()
+		return m.setFooterNotice(fmt.Sprintf("Sidebar: %d%%", m.sidebarPct))
+	case "=":
+		if m.portrait() || m.zoom {
+			return nil
+		}
+		m.sidebarPct = 0
+		m.clearSelection()
+		m.clampAll()
+		return m.setFooterNotice("Sidebar: default")
 	case "z":
+		m.resizingSplit = false
 		m.clearSelection()
 		m.zoom = !m.zoom
 		m.clampAll()
 	case "v":
+		m.resizingSplit = false
 		m.clearSelection()
 		// Context-aware 3-state cycle: flip away from auto's orientation first,
 		// then flip back (pinned), then return to auto.

@@ -296,6 +296,7 @@ func (m *Model) closeSearch() {
 }
 
 func (m *Model) openSearch() tea.Cmd {
+	m.resizingSplit = false
 	if m.showThemes {
 		m.closeThemesOverlay(true)
 	}
