@@ -328,3 +328,126 @@ func TestCompactProblemsDeduplicatesConflictSummaryAndResizesCleanly(t *testing.
 		t.Fatalf("compact Problems keyboard open = %+v (ok=%v)", tb, ok)
 	}
 }
+
+func TestSidebarSplitKeyboardResizeResetAndNoOps(t *testing.T) {
+	m := fixtureModel(t, 120, 40)
+	defaultMainX := m.geometry().main.x
+	if m.sidebarPct != 0 || defaultMainX != 45 {
+		t.Fatalf("default landscape split = pct:%d mainX:%d, want 0 and 45", m.sidebarPct, defaultMainX)
+	}
+
+	// Grow with '>'.
+	m = step(t, m, key(">"))
+	if m.sidebarPct != 40 || m.geometry().main.x != 48 {
+		t.Fatalf("after '>': pct=%d mainX=%d, want 40 and 48", m.sidebarPct, m.geometry().main.x)
+	}
+	if m.copyNotice != "Sidebar: 40%" {
+		t.Fatalf("after '>' notice = %q, want %q", m.copyNotice, "Sidebar: 40%")
+	}
+
+	// Shrink with '<'.
+	m = step(t, m, key("<"))
+	if m.sidebarPct != 37 || m.copyNotice != "Sidebar: 37%" {
+		t.Fatalf("after '<': pct=%d notice=%q", m.sidebarPct, m.copyNotice)
+	}
+
+	// Clamp at min (25%).
+	for range 10 {
+		m = step(t, m, key("<"))
+	}
+	if m.sidebarPct != minSidebarPct || m.geometry().main.x != 30 || m.copyNotice != "Sidebar: 25%" {
+		t.Fatalf("min clamp: pct=%d mainX=%d notice=%q", m.sidebarPct, m.geometry().main.x, m.copyNotice)
+	}
+
+	// Clamp at max (55%).
+	for range 20 {
+		m = step(t, m, key(">"))
+	}
+	if m.sidebarPct != maxSidebarPct || m.geometry().main.x != 66 || m.copyNotice != "Sidebar: 55%" {
+		t.Fatalf("max clamp: pct=%d mainX=%d notice=%q", m.sidebarPct, m.geometry().main.x, m.copyNotice)
+	}
+
+	// Reset with '='.
+	m = step(t, m, key("="))
+	if m.sidebarPct != 0 || m.geometry().main.x != defaultMainX || m.copyNotice != "Sidebar: default" {
+		t.Fatalf("reset '=': pct=%d mainX=%d notice=%q", m.sidebarPct, m.geometry().main.x, m.copyNotice)
+	}
+
+	// No-op in zoom mode.
+	m = step(t, m, key("z"))
+	m.copyNotice = ""
+	for _, k := range []string{">", "<", "="} {
+		m = step(t, m, key(k))
+		if m.sidebarPct != 0 || m.copyNotice != "" {
+			t.Fatalf("zoom mode %q mutated split: pct=%d notice=%q", k, m.sidebarPct, m.copyNotice)
+		}
+	}
+	m = step(t, m, key("z"))
+
+	// No-op in portrait mode.
+	m = step(t, m, tea.WindowSizeMsg{Width: 60, Height: 40})
+	m.copyNotice = ""
+	for _, k := range []string{">", "<", "="} {
+		m = step(t, m, key(k))
+		if m.sidebarPct != 0 || m.copyNotice != "" {
+			t.Fatalf("portrait mode %q mutated split: pct=%d notice=%q", k, m.sidebarPct, m.copyNotice)
+		}
+	}
+
+	// Help overlay documents the new filter, sidebar resize, and session completion controls.
+	m = step(t, m, tea.WindowSizeMsg{Width: 120, Height: 60})
+	help := ansi.Strip(strings.Join(m.helpLines(), "\n"))
+	for _, want := range []string{"< > / =", "drag split border", "clears active list filter", "tab completion"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help overlay missing %q:\n%s", want, help)
+		}
+	}
+}
+
+func TestSidebarSplitMouseBorderDrag(t *testing.T) {
+	m := fixtureModel(t, 120, 40)
+	g := m.geometry()
+	startFocus := m.focus
+	startCursor := m.cursors[panelChanges]
+
+	// Click on the right edge of the sidebar (g.main.x - 1) and release without moving:
+	// should not start text selection, change focus/row, or emit a bogus "Sidebar: 0%" notice.
+	m = step(t, m, tea.MouseClickMsg{X: g.main.x - 1, Y: g.body.y + 4, Button: tea.MouseLeft})
+	if !m.resizingSplit || m.sel.dragging || m.focus != startFocus || m.cursors[panelChanges] != startCursor {
+		t.Fatalf("border click state: resizing=%v dragging=%v focus=%v cursor=%d", m.resizingSplit, m.sel.dragging, m.focus, m.cursors[panelChanges])
+	}
+	m = step(t, m, tea.MouseReleaseMsg{X: g.main.x - 1, Y: g.body.y + 4, Button: tea.MouseLeft})
+	if m.resizingSplit || m.sidebarPct != 0 || m.copyNotice != "" {
+		t.Fatalf("click-release without drag: resizing=%v pct=%d notice=%q", m.resizingSplit, m.sidebarPct, m.copyNotice)
+	}
+
+	// Click on g.main.x (left border of main pane), drag horizontally, verify clamping & release notice.
+	m = step(t, m, tea.MouseClickMsg{X: g.main.x, Y: g.body.y + 5, Button: tea.MouseLeft})
+	if !m.resizingSplit || m.sel.dragging {
+		t.Fatalf("expected resizingSplit without text selection, got resizing=%v dragging=%v", m.resizingSplit, m.sel.dragging)
+	}
+	m = step(t, m, tea.MouseMotionMsg{X: 60, Y: g.body.y + 5, Button: tea.MouseLeft})
+	if m.sidebarPct != 50 || m.geometry().main.x != 60 || m.sel.dragging {
+		t.Fatalf("drag to x=60: pct=%d mainX=%d dragging=%v", m.sidebarPct, m.geometry().main.x, m.sel.dragging)
+	}
+	m = step(t, m, tea.MouseMotionMsg{X: 5, Y: g.body.y + 5, Button: tea.MouseLeft})
+	if m.sidebarPct != minSidebarPct {
+		t.Fatalf("drag far left pct = %d, want %d", m.sidebarPct, minSidebarPct)
+	}
+	m = step(t, m, tea.MouseMotionMsg{X: 115, Y: g.body.y + 5, Button: tea.MouseLeft})
+	if m.sidebarPct != maxSidebarPct {
+		t.Fatalf("drag far right pct = %d, want %d", m.sidebarPct, maxSidebarPct)
+	}
+	m = step(t, m, tea.MouseMotionMsg{X: 54, Y: g.body.y + 5, Button: tea.MouseLeft})
+	m = step(t, m, tea.MouseReleaseMsg{X: 54, Y: g.body.y + 5, Button: tea.MouseLeft})
+	if m.resizingSplit || m.sidebarPct != 45 || m.copyNotice != "Sidebar: 45%" {
+		t.Fatalf("after release at x=54: resizing=%v pct=%d notice=%q", m.resizingSplit, m.sidebarPct, m.copyNotice)
+	}
+
+	// Clicking inside main pane viewport (below TOC) still starts text selection, not split resize.
+	vp := m.mainViewportRect()
+	m = step(t, m, tea.MouseClickMsg{X: vp.x + 2, Y: vp.y + m.tocRows + 1, Button: tea.MouseLeft})
+	if m.resizingSplit || !m.sel.dragging {
+		t.Fatalf("viewport click: resizing=%v dragging=%v", m.resizingSplit, m.sel.dragging)
+	}
+}

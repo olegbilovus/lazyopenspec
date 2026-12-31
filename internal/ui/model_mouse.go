@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -103,6 +105,12 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 		return nil
 	}
 	g := m.geometry()
+	if !g.portrait && !m.zoom && g.body.contains(mouse.X, mouse.Y) &&
+		(mouse.X == g.main.x-1 || mouse.X == g.main.x) {
+		m.clearSelection()
+		m.resizingSplit = true
+		return nil
+	}
 	if g.main.contains(mouse.X, mouse.Y) {
 		detail := m.detailLayoutFor(g)
 		m.clearSelection()
@@ -150,6 +158,21 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 		if !r.contains(mouse.X, mouse.Y) {
 			continue
 		}
+		if mouse.Y == r.y {
+			if hit, ok := m.filterBadgeRange(p, r, g.compactLists && g.filterHeader && p == g.activeList); ok {
+				if hit.clearX1 > hit.clearX0 && mouse.X >= hit.clearX0 && mouse.X < hit.clearX1 {
+					m.clearSearchHighlight()
+					m.setFocus(p)
+					m.setFilter(p, "")
+					return nil
+				}
+				if hit.queryX1 > hit.queryX0 && mouse.X >= hit.queryX0 && mouse.X < hit.queryX1 {
+					m.clearSearchHighlight()
+					m.setFocus(p)
+					return m.editFilter()
+				}
+			}
+		}
 		m.clearSearchHighlight()
 		content := g.listContent(p)
 		row := mouse.Y - content.y
@@ -174,6 +197,19 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 }
 
 func (m *Model) handleMotion(msg tea.MouseMotionMsg) {
+	if m.resizingSplit {
+		if m.portrait() || m.zoom || m.search.open || m.showHelp || m.showSessions || m.showThemes || m.showLinks {
+			m.resizingSplit = false
+			return
+		}
+		mouse := msg.Mouse()
+		if mouse.Button != tea.MouseLeft && mouse.Button != tea.MouseNone {
+			return
+		}
+		m.sidebarPct = clamp(mouse.X*100/max(m.width, 1), minSidebarPct, maxSidebarPct)
+		m.clampAll()
+		return
+	}
 	if !m.sel.dragging || m.search.open || m.showHelp || m.showSessions || m.showThemes || m.showLinks || len(m.docLines) == 0 {
 		return
 	}
@@ -198,6 +234,13 @@ func (m *Model) handleMotion(msg tea.MouseMotionMsg) {
 }
 
 func (m *Model) handleRelease(msg tea.MouseReleaseMsg) tea.Cmd {
+	if m.resizingSplit {
+		m.resizingSplit = false
+		if m.sidebarPct > 0 {
+			return m.setFooterNotice(fmt.Sprintf("Sidebar: %d%%", m.sidebarPct))
+		}
+		return nil
+	}
 	if !m.sel.dragging {
 		return nil
 	}

@@ -14,21 +14,23 @@ func (m Model) renderPanel(p panelID, r rect) string {
 	th := m.theme
 	focused := m.focus == p
 	n := m.count(p)
-	title := fmt.Sprintf("[%d] %s", p+1, panelTitles[p])
-	if p == panelChanges && m.sortRecent {
-		title += " (recent)"
-	}
-	if m.filters[p] != "" || (m.filterEditing && m.focus == p) {
-		query := m.filters[p]
-		if m.filterEditing && m.focus == p {
-			query = m.filterInput.View()
-		}
-		title += fmt.Sprintf(" /%s (%d)", query, m.filterMatchCount(p))
-	}
+	titleStyle := th.muted
 	if focused {
-		title = th.title.Render(title)
+		titleStyle = th.title
+	}
+	var title string
+	if layout, ok := m.panelTitleLayoutFor(p, r.x+2, max(r.w-4, 0), false); ok {
+		if layout.fallback || layout.clearText == "" {
+			title = titleStyle.Render(layout.prefix)
+		} else {
+			title = titleStyle.Render(layout.prefix) + th.muted.Render(layout.clearText)
+		}
 	} else {
-		title = th.muted.Render(title)
+		raw := m.panelBaseTitle(p)
+		if m.filterEditing && m.focus == p {
+			raw += fmt.Sprintf(" /%s (%d)", m.filterInput.View(), m.filterMatchCount(p))
+		}
+		title = titleStyle.Render(raw)
 	}
 	footer := ""
 	if n > 0 {
@@ -60,11 +62,25 @@ func (m Model) renderCompactLists(g geometry) string {
 	out.WriteByte('\n')
 	r := g.panels[active]
 	if g.filterHeader && r.h > 0 {
-		query := m.filters[active]
-		if m.filterEditing && m.focus == active {
-			query = m.filterInput.View()
+		var line string
+		if layout, ok := m.panelTitleLayoutFor(active, r.x, r.w, true); ok {
+			style := m.theme.muted
+			if m.focus == active {
+				style = m.theme.title
+			}
+			if layout.fallback || layout.clearText == "" {
+				line = style.Render(layout.prefix)
+			} else {
+				line = style.Render(layout.prefix) + m.theme.muted.Render(layout.clearText)
+			}
+		} else {
+			query := m.filters[active]
+			if m.filterEditing && m.focus == active {
+				query = m.filterInput.View()
+			}
+			line = fmt.Sprintf("/%s (%d)", query, m.filterMatchCount(active))
 		}
-		out.WriteString(fitWidth(fmt.Sprintf("/%s (%d)", query, m.filterMatchCount(active)), r.w, m.widthMethod))
+		out.WriteString(fitWidth(line, r.w, m.widthMethod))
 		out.WriteByte('\n')
 		r.h--
 	}

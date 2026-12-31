@@ -203,6 +203,7 @@ func (m Model) otherUnreadCount() int {
 }
 
 func (m *Model) openSessionsOverlay() {
+	m.resizingSplit = false
 	if m.showThemes {
 		m.closeThemesOverlay(true)
 	}
@@ -211,6 +212,7 @@ func (m *Model) openSessionsOverlay() {
 	m.showSessions = true
 	m.addingSession = false
 	m.sessionInputErr = ""
+	m.resetSessionTabCompletion()
 	m.sessionInput.Blur()
 	m.sessionCursor = m.active
 	m.sessionOffset = 0
@@ -221,7 +223,13 @@ func (m *Model) closeSessionsOverlay() {
 	m.showSessions = false
 	m.addingSession = false
 	m.sessionInputErr = ""
+	m.resetSessionTabCompletion()
 	m.sessionInput.Blur()
+}
+
+func (m *Model) resetSessionTabCompletion() {
+	m.sessionTabMatches = nil
+	m.sessionTabIdx = 0
 }
 
 func (m *Model) switchSession(idx int) {
@@ -288,6 +296,130 @@ func expandUserPath(raw string) string {
 		}
 	}
 	return p
+}
+
+func dirCompletionSeparator(raw string) string {
+	if raw == "~" {
+		return "/"
+	}
+	if idx := strings.LastIndexAny(raw, `/\`); idx >= 0 {
+		return raw[idx : idx+1]
+	}
+	return string(filepath.Separator)
+}
+
+func completeDirectoryCandidates(raw string) []string {
+	var displayDir, prefix, fsDir string
+	switch {
+	case raw == "":
+		fsDir = "."
+	case raw == "~":
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return nil
+		}
+		displayDir = "~/"
+		fsDir = home
+	default:
+		if idx := strings.LastIndexAny(raw, `/\`); idx >= 0 {
+			displayDir = raw[:idx+1]
+			prefix = raw[idx+1:]
+			if displayDir == "~/" || displayDir == `~\` {
+				home, err := os.UserHomeDir()
+				if err != nil || home == "" {
+					return nil
+				}
+				fsDir = home
+			} else if strings.HasPrefix(displayDir, "~/") || strings.HasPrefix(displayDir, `~\`) {
+				home, err := os.UserHomeDir()
+				if err != nil || home == "" {
+					return nil
+				}
+				fsDir = filepath.Join(home, displayDir[2:])
+			} else {
+				fsDir = displayDir
+			}
+		} else {
+			prefix = raw
+			fsDir = "."
+		}
+	}
+
+	entries, err := os.ReadDir(fsDir)
+	if err != nil {
+		return nil
+	}
+	caseInsensitive := runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+	lowerPrefix := strings.ToLower(prefix)
+	includeHidden := strings.HasPrefix(prefix, ".")
+
+	var names []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") && !includeHidden {
+			continue
+		}
+		if caseInsensitive {
+			if !strings.HasPrefix(strings.ToLower(name), lowerPrefix) {
+				continue
+			}
+		} else if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		isDir := entry.IsDir()
+		if !isDir && entry.Type()&os.ModeSymlink != 0 {
+			if info, statErr := os.Stat(filepath.Join(fsDir, name)); statErr == nil && info.IsDir() {
+				isDir = true
+			}
+		}
+		if !isDir {
+			continue
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	if len(names) == 0 {
+		return nil
+	}
+	out := make([]string, len(names))
+	for i, name := range names {
+		out[i] = displayDir + name
+	}
+	return out
+}
+
+func (m *Model) completeSessionInput(reverse bool) {
+	m.sessionInputErr = ""
+	if len(m.sessionTabMatches) == 0 {
+		raw := m.sessionInput.Value()
+		matches := completeDirectoryCandidates(raw)
+		if len(matches) == 0 {
+			return
+		}
+		if len(matches) == 1 {
+			sep := dirCompletionSeparator(raw)
+			m.sessionInput.SetValue(matches[0] + sep)
+			m.sessionInput.CursorEnd()
+			return
+		}
+		m.sessionTabMatches = matches
+		if reverse {
+			m.sessionTabIdx = len(matches) - 1
+		} else {
+			m.sessionTabIdx = 0
+		}
+		m.sessionInput.SetValue(matches[m.sessionTabIdx])
+		m.sessionInput.CursorEnd()
+		return
+	}
+	n := len(m.sessionTabMatches)
+	if reverse {
+		m.sessionTabIdx = (m.sessionTabIdx - 1 + n) % n
+	} else {
+		m.sessionTabIdx = (m.sessionTabIdx + 1) % n
+	}
+	m.sessionInput.SetValue(m.sessionTabMatches[m.sessionTabIdx])
+	m.sessionInput.CursorEnd()
 }
 
 func (m *Model) addSessionPath(raw string) (tea.Cmd, error) {
@@ -442,10 +574,15 @@ func (m *Model) handleSessionKey(msg tea.KeyPressMsg) tea.Cmd {
 		case "esc":
 			m.addingSession = false
 			m.sessionInputErr = ""
+			m.resetSessionTabCompletion()
 			m.sessionInput.Blur()
 			m.clampSessionCursor()
 			return nil
+		case "tab", "shift+tab":
+			m.completeSessionInput(key == "shift+tab")
+			return nil
 		case "enter":
+			m.resetSessionTabCompletion()
 			cmd, err := m.addSessionPath(m.sessionInput.Value())
 			if err != nil {
 				m.sessionInputErr = err.Error()
@@ -455,6 +592,7 @@ func (m *Model) handleSessionKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		var cmd tea.Cmd
 		m.sessionInput, cmd = m.sessionInput.Update(msg)
+		m.resetSessionTabCompletion()
 		m.sessionInputErr = ""
 		return cmd
 	}
@@ -492,6 +630,7 @@ func (m *Model) handleSessionKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "a":
 		m.addingSession = true
 		m.sessionInputErr = ""
+		m.resetSessionTabCompletion()
 		m.sessionInput.SetValue("")
 		m.clampSessionCursor()
 		return m.sessionInput.Focus()
@@ -571,11 +710,18 @@ func (m Model) renderSessionsOverlay(r rect) string {
 		if m.sessionInputErr != "" {
 			rows = append(rows, "  "+th.remSt.Render(m.sessionInputErr))
 		} else {
-			addHint := th.subtle.Render("enter add & switch")
-			cancelHint := th.subtle.Render("esc cancel")
+			hint := func(k, d string) string { return th.key.Render(k) + " " + th.keyDesc.Render(d) }
+			tabHint := hint("tab", "complete")
+			addHint := hint("enter", "add & switch")
+			cancelHint := hint("esc", "cancel")
+			full := []string{tabHint, addHint, cancelHint}
+			if len(m.sessionTabMatches) > 1 {
+				countHint := th.muted.Render(fmt.Sprintf("(%d/%d)", m.sessionTabIdx+1, len(m.sessionTabMatches)))
+				full = []string{tabHint, countHint, addHint, cancelHint}
+			}
 			rows = append(rows, fitModalHints(
-				[]string{addHint, cancelHint},
-				[]string{addHint},
+				full,
+				[]string{addHint, tabHint},
 				cancelHint,
 				w,
 			))

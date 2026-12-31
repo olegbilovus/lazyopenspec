@@ -117,7 +117,7 @@ Choose from 8 contrast-verified built-in themes (`default`, `matte-industrial`, 
 
 ### Multi-session tracking (`x`)
 
-Pass multiple paths on startup or press `x` (or click the `[active/total]` header badge) to open the **Session Switcher**. From there you can switch sessions (`j`/`k` + `enter`, `1`–`9`, or mouse click), add directories (`a`), or close sessions (`d`). Background sessions keep polling and track unread edits (`●` / `+N new`) while preserving each repository's tabs, scroll position, and Activity history.
+Pass multiple paths on startup or press `x` (or click the `[active/total]` header badge) to open the **Session Switcher**. From there you can switch sessions (`j`/`k` + `enter`, `1`–`9`, or mouse click), add directories (`a`, with `tab`/`shift+tab` filesystem directory completion), or close sessions (`d`). Background sessions keep polling and track unread edits (`●` / `+N new`) while preserving each repository's tabs, scroll position, and Activity history.
 
 Open any Git checkout to see active changes and specs from all accessible linked worktrees. Changes and spec variants show their source branches. Open an **OpenSpec Workspace** (a directory containing `.openspec-workspace/view.yaml`) to view workspace-level `changes/`, area specs (`specs/<area>/<cap>/spec.md`), and `view.yaml` while automatically registering existing linked repositories as independent sessions in `x` (respecting manual `d` dismissal). Long directory paths use the last folder name when space is tight. The `x` Session Switcher shows the full directory path, wrapping it onto additional lines. Use `PgUp`/`PgDn` or the mouse wheel to scroll long paths.
 
@@ -135,10 +135,10 @@ In Auto mode, the lists stack above the full-width preview at 84 columns or fewe
 |---|---|
 | `tab` / `shift+tab`, `1`–`4`, `0` | switch panel (`0` is the main pane) |
 | `j` `k` / arrows, `g` `G` | move selection, or scroll when main pane is focused |
-| `enter` / `l`, `esc` / `h` | focus main pane (or jump from Activity); `esc` clears errors/selection or returns to list |
+| `enter` / `l`, `esc` / `h` | focus main pane (or jump from Activity); `esc` clears errors, selection, or an active focused list filter, or returns to list |
 | `J` `K`, `ctrl+d` `ctrl+u` | scroll the main pane by half a page from anywhere |
 | `[` `]` | previous / next file tab |
-| `/` | filter the focused list; Enter keeps the query, Escape cancels editing |
+| `/` | filter the focused list; Enter keeps the query, Escape cancels editing (or clears a committed filter on the focused list) |
 | `ctrl+f` | search rendered repository content; arrows, `pgup`/`pgdn`, or mouse wheel move; Enter or click opens; `esc` or click outside closes |
 | `o`, `j` / `k`, `enter`, `esc` | focus the table of contents (pre-selecting the active section), move, jump or toggle, and leave while restoring scroll |
 | `O` | collapse or expand the active document's table of contents in place |
@@ -149,11 +149,12 @@ In Auto mode, the lists stack above the full-width preview at 84 columns or fewe
 | `V`, arrows, `space`, `y`, `esc` | in the main pane, start selection, move the cursor, anchor, copy, and cancel |
 | `d` | toggle GitLab MR-style diff (`vs HEAD` by default outside Activity; version diff on Activity) |
 | `D` | cycle diff base (`vs HEAD` / semantic `vs main spec` / `vs base branch`) outside Activity; toggle Step / Total in Activity |
-| `x` | open session switcher (multi-directory tracking) |
+| `x` | open session switcher (multi-directory tracking; `a` add dir with `tab`/`shift+tab` directory completion) |
 | `t` | open color theme picker (live preview, `b` toggles OLED pure-black background) |
 | `f` | toggle follow mode |
 | `s` | sort Changes by name or most recently edited |
 | `z` | zoom the main pane |
+| `<` `>`, `=` | shrink / grow landscape sidebar width (`25%`–`55%`), or reset to default |
 | `v` | cycle layout (portrait / landscape / auto) |
 | `e` | open current file in `$VISUAL` / `$EDITOR` / `vi` (hidden when no editor is in `PATH`) |
 | `y` | re-copy selected document text |
@@ -162,15 +163,15 @@ In Auto mode, the lists stack above the full-width preview at 84 columns or fewe
 | `?` | toggle help overlay |
 | `q` / `ctrl+c` | quit |
 
-List filters are independent per panel and session. Clear a filter by pressing `/` and deleting its query. Search covers visible artifact text, including linked worktree sources; press `ctrl+f` again to return to results. Search stays current as files change and pauses Follow navigation while open or highlighting a result.
+List filters are independent per panel and session. Clear an active filter by pressing `esc` on the focused list, clicking `×` on its `/query (N) ×` title badge (click `/query (N)` to re-edit), or pressing `/` and deleting its query. Search covers visible artifact text, including linked worktree sources; press `ctrl+f` again to return to results. Search stays current as files change and pauses Follow navigation while open or highlighting a result.
 
 Eligible Markdown documents show a table of contents separated by a horizontal divider rule above the document body. Main and delta specs default to expanded and annotate affected entries with `✗` (validation error), `!` (validation warning), and `⇄` (worktree conflict). Non-spec Markdown artifacts (`proposal.md`, `design.md`, `tasks.md`, and other `.md` files with `##`/`###` headings) default to collapsed until expanded, with `done/total` counts next to `##` sections in `tasks.md`. Press `O` to collapse or expand in place without losing reading position, press `o` to focus the active section (`esc` restores scroll), or click the header or any entry. Collapsed state is remembered separately per file during the session.
 
 For keyboard selection, press `V` in a Markdown or diff preview, move to the start, and press `space` to anchor. Move with the arrows and press `y` to copy. `esc` clears the selection; a second `esc` returns to the list. View changes and live edits also clear it.
 
 **Mouse:**
-- **Left-click** selects panels/rows, opens results in the `ctrl+f` Search modal (click outside to dismiss), switches file/delta tabs or jumps directly to hidden tabs via `‹`/`›` overflow arrows, jumps via header status chips (`✓ proposal`, `✓ specs`, `History N`, `✗ N` / `! N`, `N conflicts`, etc.), list `⇄N` conflict and `✗N` / `!N` validation badges, and `Δ pending:` links, cycles diff bases via the tab-bar `[diff: ...]` badge (or toggles Activity Step/Total), or opens the Session Switcher via the header `[active/total]` badge.
-- **Left-click & drag** inside the main pane viewport highlights and auto-copies plain text (`esc` clears the selection). In diff views, both mouse drag and `V` keyboard selection copy only the code text (omitting line numbers, diff signs, and chrome rows, and rejoining soft-wrapped lines cleanly).
+- **Left-click** selects panels/rows, clears (`×`) or re-edits (`/query (N)`) active list filter badges in panel titles and compact portrait filter bars, opens results in the `ctrl+f` Search modal (click outside to dismiss), switches file/delta tabs or jumps directly to hidden tabs via `‹`/`›` overflow arrows, jumps via header status chips (`✓ proposal`, `✓ specs`, `History N`, `✗ N` / `! N`, `N conflicts`, etc.), list `⇄N` conflict and `✗N` / `!N` validation badges, and `Δ pending:` links, cycles diff bases via the tab-bar `[diff: ...]` badge (or toggles Activity Step/Total), or opens the Session Switcher via the header `[active/total]` badge.
+- **Left-click & drag** on the vertical split border between the sidebar and main pane in landscape mode resizes the sidebar (`25%`–`55%`). Inside the main pane viewport, left-click & drag highlights and auto-copies plain text (`esc` clears the selection). In diff views, both mouse drag and `V` keyboard selection copy only the code text (omitting line numbers, diff signs, and chrome rows, and rejoining soft-wrapped lines cleanly).
 - **Ctrl+left-click** (or press `L` to open the keyboard **Link Picker**) a Markdown link to navigate in-app to tracked OpenSpec files (main specs, active/archived change artifacts, or `config.yaml`, including linked worktrees) or scroll directly to same-document and cross-file `#heading` anchors, with Back/Forward history (`backspace`/`ctrl+o`/`alt+left` and `alt+right`). Non-OpenSpec local files open in the configured editor, and HTTP(S) links open in the default browser on the machine hosting the viewer. Terminal support for mouse modifiers varies.
 - **Mouse wheel** scrolls the pane or open modal (`ctrl+f` Search, `x` Sessions, `t` Themes, `L` Links, `?` Help) under the pointer, or cycles tabs when hovering the tab bar.
 

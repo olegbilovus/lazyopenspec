@@ -13,6 +13,7 @@ func (m *Model) openLinkPicker() {
 	if len(m.docLinkItems) == 0 {
 		return
 	}
+	m.resizingSplit = false
 	if m.showThemes {
 		m.closeThemesOverlay(true)
 	}

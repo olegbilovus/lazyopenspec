@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -155,6 +156,7 @@ func (m *Model) editFilter() tea.Cmd {
 	m.filterInput = newSessionInput()
 	m.filterInput.Placeholder = "filter"
 	m.filterInput.SetValue(m.filters[p])
+	m.filterInput.CursorEnd()
 	m.filterEditing = true
 	return m.filterInput.Focus()
 }
@@ -191,6 +193,11 @@ func (m *Model) setFilter(p panelID, query string) {
 		m.cursors[p] = i
 	}
 	m.clampAll()
+	if query == "" && p != panelActivity {
+		if id := m.idAt(p, m.cursors[p]); id != "" {
+			m.selected[p] = id
+		}
+	}
 	if p == panelActivity && m.count(p) > 0 {
 		m.activateActivityRow(m.cursors[p])
 	}
@@ -204,4 +211,115 @@ func (m Model) filterMatchCount(p panelID) int {
 	s.filterCache[p] = filterIndexCache{}
 	m.sessionState = &s
 	return m.count(p)
+}
+
+type filterBadgeHit struct {
+	queryX0, queryX1 int
+	clearX0, clearX1 int
+}
+
+type panelTitleLayout struct {
+	prefix    string // base title + " " + queryBadge (or plain truncated text when fallback is true)
+	clearText string // " ×" when visible and not truncated away
+	fallback  bool   // true when ultra-narrow fallback truncated the full plain title
+	hit       filterBadgeHit
+}
+
+func (m Model) panelBaseTitle(p panelID) string {
+	base := fmt.Sprintf("[%d] %s", p+1, panelTitles[p])
+	if p == panelChanges && m.sortRecent {
+		base += " (recent)"
+	}
+	return base
+}
+
+// panelTitleLayoutFor computes the exact visible text and screen X hit-boxes
+// for a list panel's committed filter badge ("/query (N) ×"), keeping rendered
+// titles and mouse hit-testing strictly synchronized across widths.
+func (m Model) panelTitleLayoutFor(p panelID, startX, maxW int, compact bool) (panelTitleLayout, bool) {
+	if m.filters[p] == "" || (m.filterEditing && m.focus == p) || maxW <= 0 {
+		return panelTitleLayout{}, false
+	}
+	base := ""
+	sep := ""
+	if !compact {
+		base = m.panelBaseTitle(p)
+		sep = " "
+	}
+	countSuffix := fmt.Sprintf(" (%d)", m.filterMatchCount(p))
+	const clearText = " ×"
+	queryText := "/" + m.filters[p] + countSuffix
+
+	baseW := cellWidth(base, m.widthMethod)
+	sepW := cellWidth(sep, m.widthMethod)
+	clearW := cellWidth(clearText, m.widthMethod)
+
+	fullPlain := base + sep + queryText + clearText
+	if cellWidth(fullPlain, m.widthMethod) <= maxW {
+		q0 := baseW + sepW
+		q1 := q0 + cellWidth(queryText, m.widthMethod)
+		return panelTitleLayout{
+			prefix:    base + sep + queryText,
+			clearText: clearText,
+			hit: filterBadgeHit{
+				queryX0: startX + q0,
+				queryX1: startX + q1,
+				clearX0: startX + q1,
+				clearX1: startX + q1 + clearW,
+			},
+		}, true
+	}
+
+	// Narrow width: shorten the query portion first so "(N) ×" stays visible
+	// and clickable whenever space permits.
+	fixedW := baseW + sepW + cellWidth("/", m.widthMethod) + cellWidth(countSuffix, m.widthMethod) + clearW
+	if fixedW+1 <= maxW {
+		shortQuery := truncateWidth(m.filters[p], maxW-fixedW, "…", m.widthMethod)
+		queryText = "/" + shortQuery + countSuffix
+		q0 := baseW + sepW
+		q1 := q0 + cellWidth(queryText, m.widthMethod)
+		return panelTitleLayout{
+			prefix:    base + sep + queryText,
+			clearText: clearText,
+			hit: filterBadgeHit{
+				queryX0: startX + q0,
+				queryX1: startX + q1,
+				clearX0: startX + q1,
+				clearX1: startX + q1 + clearW,
+			},
+		}, true
+	}
+
+	// Ultra-narrow fallback: truncate full plain string and expose only the
+	// actually visible portion of the query badge (clear button is not visible).
+	truncated := truncateWidth(fullPlain, maxW, "…", m.widthMethod)
+	truncW := cellWidth(truncated, m.widthMethod)
+	q0 := baseW + sepW
+	q1 := min(q0+cellWidth(queryText, m.widthMethod), truncW)
+	var hit filterBadgeHit
+	if q1 > q0 {
+		hit.queryX0 = startX + q0
+		hit.queryX1 = startX + q1
+	}
+	return panelTitleLayout{
+		prefix:   truncated,
+		fallback: true,
+		hit:      hit,
+	}, true
+}
+
+func (m Model) filterBadgeRange(p panelID, r rect, compact bool) (filterBadgeHit, bool) {
+	if compact {
+		if r.w <= 0 || r.h <= 0 {
+			return filterBadgeHit{}, false
+		}
+		layout, ok := m.panelTitleLayoutFor(p, r.x, r.w, true)
+		return layout.hit, ok
+	}
+	if r.w < 2 || r.h < 1 {
+		return filterBadgeHit{}, false
+	}
+	maxLabelW := max(r.w-4, 0)
+	layout, ok := m.panelTitleLayoutFor(p, r.x+2, maxLabelW, false)
+	return layout.hit, ok
 }
