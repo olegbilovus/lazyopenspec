@@ -354,3 +354,28 @@ func TestWorkspaceHeaderSpecsViewAndLinkedSessions(t *testing.T) {
 		}
 	}
 }
+
+func TestChangeHeaderSuppressesGenericProposalTitle(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	root := t.TempDir()
+	writeRepoFile(t, root, "openspec/changes/aaa-generic-title/proposal.md", "# Proposal\n\n## Why\nStandard heading.\n")
+	writeRepoFile(t, root, "openspec/changes/bbb-custom-title/proposal.md", "# Change: Semantic Search v2\n\n## Why\nCustom heading.\n")
+
+	m := repoModel(t, root, 140, 40)
+	w, _ := m.mainInner()
+
+	m = selectChange(t, m, "aaa-generic-title")
+	if m.target().change.Title != "Proposal" {
+		t.Fatalf("aaa-generic-title Title = %q, want %q", m.target().change.Title, "Proposal")
+	}
+	genericHeader := ansi.Strip(m.changeHeader(m.target().change, w)[0])
+	if strings.Contains(genericHeader, "· Proposal") {
+		t.Errorf("generic # Proposal should not render '· Proposal': %q", genericHeader)
+	}
+
+	m = selectChange(t, m, "bbb-custom-title")
+	customHeader := ansi.Strip(m.changeHeader(m.target().change, w)[0])
+	if !strings.Contains(customHeader, "· Semantic Search v2") {
+		t.Errorf("custom title missing '· Semantic Search v2': %q", customHeader)
+	}
+}

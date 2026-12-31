@@ -173,7 +173,7 @@ func (m Model) changeHeader(c spec.Change, w int) []string {
 	if c.Breaking {
 		left1 += "  " + th.errBold.Render("BREAKING")
 	}
-	if c.Title != "" && !strings.EqualFold(c.Title, c.Name) {
+	if c.Title != "" && !strings.EqualFold(c.Title, c.Name) && !strings.EqualFold(c.Title, "Proposal") {
 		left1 += th.muted.Render(" · " + c.Title)
 	}
 	line1 := spread(left1, th.muted.Render(right)+" ", w)

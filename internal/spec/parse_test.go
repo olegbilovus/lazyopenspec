@@ -408,6 +408,11 @@ func TestParseProposalBreaking(t *testing.T) {
 		{"subheading inside What Changes still matches", md("## What Changes", "### API", "- **BREAKING** Change response"), true},
 		{"breaking outside What Changes ignored", md("## Why", "**BREAKING** motivation", "## What Changes", "- Safe", "## Impact", "- **BREAKING** impact"), false},
 		{"breaking inside fenced code ignored", md("## What Changes", "```md", "- **BREAKING** example", "```", "- Safe"), false},
+		{"breaking inside inline code ignored", md("## What Changes", "- Mention `**BREAKING**` in backticks"), false},
+		{"breaking inside double backtick inline code ignored", md("## What Changes", "- Mention `` `**BREAKING**` `` in double backticks"), false},
+		{"real breaking marker with inline code on same line", md("## What Changes", "- **BREAKING** Remove `/v1/search` and `**BREAKING**` docs"), true},
+		{"unclosed backtick still matches real breaking marker", md("## What Changes", "- **BREAKING** drop `foo"), true},
+		{"unclosed backtick before breaking marker remains literal", md("## What Changes", "- drop `foo **BREAKING** bar"), true},
 		{"CRLF", "## What Changes\r\n- **BREAKING** Drop old endpoint\r\n", true},
 	}
 	for _, tt := range tests {

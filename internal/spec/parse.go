@@ -194,9 +194,55 @@ func ParseProposalTitle(src string) string {
 	return title
 }
 
+// stripInlineCodeSpans replaces CommonMark inline code spans in line with a
+// space. An opening run of N backticks is closed by the next run of exactly N
+// backticks; an unclosed run remains literal text.
+func stripInlineCodeSpans(line string) string {
+	if !strings.ContainsRune(line, '`') {
+		return line
+	}
+	var b strings.Builder
+	b.Grow(len(line))
+	for i := 0; i < len(line); {
+		if line[i] != '`' {
+			b.WriteByte(line[i])
+			i++
+			continue
+		}
+		n := 0
+		for i+n < len(line) && line[i+n] == '`' {
+			n++
+		}
+		j := i + n
+		closed := false
+		for j < len(line) {
+			if line[j] != '`' {
+				j++
+				continue
+			}
+			m := 0
+			for j+m < len(line) && line[j+m] == '`' {
+				m++
+			}
+			if m == n {
+				b.WriteByte(' ')
+				i = j + m
+				closed = true
+				break
+			}
+			j += m
+		}
+		if !closed {
+			b.WriteString(line[i : i+n])
+			i += n
+		}
+	}
+	return b.String()
+}
+
 // ParseProposalBreaking reports whether proposal.md contains a case-insensitive
 // "**BREAKING**" marker under a "## What Changes" or "### What Changes" section
-// outside fenced code blocks.
+// outside fenced code blocks and inline code spans.
 func ParseProposalBreaking(src string) bool {
 	inWhatChanges := false
 	sectionLevel := 0
@@ -217,7 +263,7 @@ func ParseProposalBreaking(src string) bool {
 			}
 			return
 		}
-		if inWhatChanges && strings.Contains(strings.ToLower(line), "**breaking**") {
+		if inWhatChanges && strings.Contains(strings.ToLower(stripInlineCodeSpans(line)), "**breaking**") {
 			breaking = true
 		}
 	})
